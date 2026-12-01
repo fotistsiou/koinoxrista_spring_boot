@@ -2,6 +2,7 @@ package gr.fotistsou.koinoxrista.repository;
 
 import gr.fotistsou.koinoxrista.entity.Debt;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -27,4 +28,8 @@ public interface DebtRepository extends JpaRepository<Debt, Long> {
         order by b.billDate desc, b.id desc
         """)
     List<Debt> findByApartmentIdWithBill(@Param("apartmentId") Long apartmentId);
+
+    @Modifying
+    @Query("delete from Debt d where d.bill.id = :billId")
+    int deleteByBillId(@Param("billId") Long billId);
 }

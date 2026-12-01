@@ -23,6 +23,7 @@
         <th>Τύπος</th>
         <th>Ποσό</th>
         <th>Οφειλές</th>
+        <th>Ενέργειες</th>
     </tr>
     </thead>
     <tbody>
@@ -35,6 +36,12 @@
             <div th:each="debt : ${entry.value}"
                  th:text="${debt.apartment.name} + ': ' + ${#numbers.formatDecimal(debt.amount, 1, 'POINT', 2, 'COMMA')} + ' €'">
             </div>
+        </td>
+        <td>
+            <form th:action="@{/admin/bills/{id}/delete(id=${bill.id})}" method="post"
+                  onsubmit="return confirm('Να διαγραφεί ο λογαριασμός μαζί με τις οφειλές του;');">
+                <button type="submit">Διαγραφή</button>
+            </form>
         </td>
     </tr>
     </tbody>

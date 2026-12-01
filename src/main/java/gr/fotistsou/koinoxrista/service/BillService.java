@@ -6,6 +6,7 @@ import gr.fotistsou.koinoxrista.repository.BillRepository;
 import gr.fotistsou.koinoxrista.repository.CategoryRepository;
 import gr.fotistsou.koinoxrista.repository.DebtRepository;
 import gr.fotistsou.koinoxrista.service.split.SplitCalculator;
+import jakarta.persistence.EntityNotFoundException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -69,6 +70,16 @@ public class BillService {
     public Map<Bill, List<Debt>> findBillsWithDebts() {
         return debtRepository.findAllWithBillAndApartment().stream()
                 .collect(Collectors.groupingBy(Debt::getBill, LinkedHashMap::new, Collectors.toList()));
+    }
+
+    @Transactional
+    public void deleteBill(Long billId) {
+        Bill bill = billRepository.findById(billId)
+                .orElseThrow(() -> new EntityNotFoundException("Bill not found: " + billId));
+
+        // Debts first: debt.bill_id is a foreign key to bill
+        debtRepository.deleteByBillId(billId);
+        billRepository.delete(bill);
     }
 
     private Debt toDebt(Bill bill, Apartment apartment, BigDecimal amount) {

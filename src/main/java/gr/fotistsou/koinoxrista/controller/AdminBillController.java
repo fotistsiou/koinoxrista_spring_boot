@@ -6,14 +6,14 @@ import gr.fotistsou.koinoxrista.entity.Category;
 import gr.fotistsou.koinoxrista.enums.SplitRule;
 import gr.fotistsou.koinoxrista.repository.CategoryRepository;
 import gr.fotistsou.koinoxrista.service.BillService;
+import jakarta.persistence.EntityNotFoundException;
 import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.validation.BindingResult;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.ModelAttribute;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 import java.util.List;
@@ -71,5 +71,17 @@ public class AdminBillController {
     public String listBills(Model model) {
         model.addAttribute("billsWithDebts", billService.findBillsWithDebts());
         return "admin/bills";
+    }
+
+    @PostMapping("/{id}/delete")
+    public String deleteBill(@PathVariable Long id, RedirectAttributes redirectAttributes) {
+        try {
+            billService.deleteBill(id);
+        } catch (EntityNotFoundException e) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, e.getMessage());
+        }
+        redirectAttributes.addFlashAttribute("successMessage",
+                "Ο λογαριασμός και οι οφειλές του διαγράφηκαν.");
+        return "redirect:/admin/bills";
     }
 }
