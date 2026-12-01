@@ -96,9 +96,14 @@ Roadmap, in order:
 
    **Phase A (steps 1–2) complete — pending the phase gate.**
 
-3. **Edit/delete bill and debts** — **next**. Open question to resolve first: the
-   "Debt is a permanent record, never deleted" statement vs editing/deleting a bill
-   and its debts (→ DOMAIN: *Open questions*).
+3. **Edit/delete bill and debts**:
+   - 3a. ✅ **Delete bill** (done): `BillService.deleteBill`, one `@Transactional` —
+     debts first (`@Modifying` bulk `DebtRepository.deleteByBillId`), then the bill;
+     hard delete; `POST /admin/bills/{id}/delete`, missing bill → 404. Open question
+     resolved: a debt is removed only together with its bill.
+     (→ DOMAIN: *Deleting a bill*, *Rejected*; GLOSSARY: *@Modifying bulk delete*,
+     *State changes only via POST*)
+   - 3b. **Edit plain bill** with debt recalculation — **next**.
 4. **Excel export** (Apache POI).
 5. **Tailwind + Alpine**, custom login page.
 6. **Flyway** + `ddl-auto=validate`, explicit constraint names.

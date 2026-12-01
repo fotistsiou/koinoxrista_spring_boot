@@ -601,6 +601,22 @@ entity, and needed for a new one.) Dirty checking compares against the state tak
 at load time and writes **only what changed**: saving a category unchanged produces
 no UPDATE, and for a collection only the changed rows are written.
 
+### @Modifying bulk delete
+**What:** `@Modifying` + `@Query("delete from Debt d where d.bill.id = :billId")`
+runs **one** `DELETE … WHERE` statement in the database and returns the number of
+rows deleted. A derived `deleteByBillId(...)` **without** `@Query` does something
+else: it first SELECTs the matching entities, then calls `remove()` on each one —
+one `DELETE` per row.
+**Why it matters / when I used it:** `BillService.deleteBill` removes a bill's debts
+with `DebtRepository.deleteByBillId` (the bulk version), then deletes the bill.
+**Pitfalls:**
+- It needs a transaction — it runs inside the `@Transactional` service method.
+- It **bypasses the persistence context**: entities already loaded in the same
+  transaction are not updated or removed, so they are stale afterwards. Harmless
+  here (only the bill is loaded, never its debts); otherwise use
+  `@Modifying(clearAutomatically = true)` or reload.
+- No entity lifecycle: JPA cascades and `@PreRemove` callbacks do not run.
+
 ---
 
 ## 3. Web Layer (Spring MVC & Thymeleaf)
@@ -688,6 +704,20 @@ GET.
 then repeats the harmless GET, not the POST — the same bill cannot be submitted
 twice. Same idea as idempotency.
 
+### State changes only via POST
+**What:** A GET must be **safe**: it only reads, never changes data. Anything that
+creates, changes or deletes goes through POST (from an HTML form).
+**Why it matters / when I used it:** Deleting a bill is a POST form per row
+(`POST /admin/bills/{id}/delete`), not a link. A delete *link* (GET) would be
+dangerous:
+- Browsers **prefetch** links, and **crawlers** follow them — either could delete
+  data without anyone clicking.
+- **CSRF protection does not cover GET**: Spring Security only checks the token on
+  state-changing methods, so a GET delete could be triggered from another site
+  (e.g. an `<img src="…/delete">`).
+- Plain **HTML forms can only send GET and POST** — not DELETE or PUT — so a
+  server-rendered app uses POST with a meaningful URL (`…/{id}/delete`).
+
 ### Flash attributes
 **What:** Model attributes that survive exactly **one** redirect (stored in the
 session, removed after the next request).
@@ -734,6 +764,15 @@ relative to it.
 
 **Why it matters / when I used it:** `bill-form.html`, `gas-bill-form.html`,
 `bills.html`.
+
+### th:action adds the CSRF token
+**What:** When a `<form method="post">` uses `th:action="@{…}"`, Thymeleaf (through
+Spring Security's integration) inserts a hidden `_csrf` input with the session's
+token. A plain `action="…"` attribute does not.
+**Why it matters / when I used it:** The per-row delete form in `bills.html`
+(`th:action="@{/admin/bills/{id}/delete(id=${bill.id})}"`) gets its token for free;
+without it the POST would be rejected with **403**. Every POST form in the app uses
+`th:action` for this reason (see *CSRF*).
 
 ### @RequestParam and query strings
 **What:** `@RequestParam` binds a query-string parameter (`?apartmentId=2`) to a
@@ -785,6 +824,16 @@ method in the controller, so validation and redirect logic exist once.
 answer with that HTTP status.
 **Why it matters / when I used it:** `/admin/categories/999/edit` returns **404**
 (the resource doesn't exist), not a 500 (server error) from an unhandled exception.
+
+### Domain exception → HTTP status in the controller
+**What:** The service throws a plain exception that says *what* went wrong in
+domain terms (`EntityNotFoundException("Bill not found: 7")`); the controller
+catches it and decides *how* to answer over HTTP
+(`throw new ResponseStatusException(HttpStatus.NOT_FOUND, e.getMessage())`).
+**Why it matters / when I used it:** `BillService.deleteBill` knows nothing about
+HTTP, so it stays usable from tests or other callers; `AdminBillController.deleteBill`
+maps the missing bill to a **404**. Each layer keeps its own concern: the service
+owns the business rule, the controller owns the HTTP response.
 
 ### rejectValue vs reject
 **What:** `bindingResult.rejectValue("name", code, message)` attaches an error to a

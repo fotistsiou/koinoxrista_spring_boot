@@ -117,7 +117,9 @@ The monthly gas bill, which needs meter data. Shares the `id` with `bill`
 Computed, **not stored**.
 
 ### ✅ Debt — table `debt`
-What **one** apartment owes for **one** bill. Permanent record, never deleted.
+What **one** apartment owes for **one** bill. Derived from its bill: never edited
+or deleted on its own; it is recalculated or removed only together with its bill
+(see [Deleting a bill](#deleting-a-bill)).
 
 | Field | Type | Constraints |
 |---|---|---|
@@ -212,6 +214,24 @@ A plain `Bill` in a `METER_BASED` category is rejected by the calculator ("requi
 a GasBill") after the bill was saved — the transaction rolls back. Any failure
 rolls back everything — there is never a bill without its debts.
 
+## Deleting a bill
+
+**`BillService.deleteBill(billId)`**, `@Transactional`:
+1. Load the bill (fails with `EntityNotFoundException` → **404** if missing).
+2. Delete its debts first — `DebtRepository.deleteByBillId`, one bulk `DELETE`
+   (`debt.bill_id` is a FK to `bill`, so the bill cannot go first).
+3. Delete the bill (for a `GasBill`, Hibernate also deletes the `gas_bill` row).
+
+One transaction: either the bill and all its debts are gone, or nothing is — never
+debts without their bill. **Hard delete**, chosen for the demo (see
+[Rejected](#rejected): storno entries). No cascade from Bill to Debt — Bill does not
+know its debts (relationships stay unidirectional); the service deletes them
+explicitly.
+
+Triggered from `/admin/bills` by a POST form per row
+(`POST /admin/bills/{id}/delete`), which redirects back to the list with a success
+message.
+
 ---
 
 ## Category rules
@@ -251,7 +271,8 @@ Shares must always **sum exactly** to the bill amount.
 |---|---|---|
 | `/admin/bills/new` | plain bill form: category, amount, date | `Bill` with `EQUAL_SPLIT` |
 | `/admin/gas-bills/new` | monthly gas bill form: category, amount, Ω (`consumptionCharge`), `meterFloor`, `meterTotal`, meter apartment, date | `GasBill` with `METER_BASED` |
-| `/admin/bills` | all bills, newest first, each with its debts per apartment | — |
+| `/admin/bills` | all bills, newest first, each with its debts per apartment and a delete button | — |
+| `POST /admin/bills/{id}/delete` | — (no page; redirects to `/admin/bills`) | bill and its debts deleted |
 | `/admin/apartments` | each apartment with total debts, total payments and balance, plus a "Πληρωμή" link per row | — |
 | `/admin/payments/new` | payment form: apartment, amount, date | `Payment` |
 | `/admin/categories` | all categories by name, with rule and apartments | — |
@@ -398,6 +419,20 @@ the Personal Site project.
 
 ---
 
+## Rejected
+
+Alternatives considered and turned down, with the reason — so they are not
+re-proposed without new information.
+
+- **Reversal (storno) entries instead of deleting a bill:** a wrong bill would stay,
+  and a new opposite entry would cancel it. This is the norm in banking/accounting,
+  because it keeps a full audit trail. Rejected for the demo: it would need a status
+  on debts (or on bills) and filtering by it in every query (balances, `/my`, the
+  bills list). Hard delete was chosen instead (see
+  [Deleting a bill](#deleting-a-bill)).
+
+---
+
 ## Open questions
 
 - ✅ ~~**Participants:** where do we store *which* apartments share an expense?~~
@@ -415,11 +450,6 @@ the Personal Site project.
   — one `SplitCalculator` per rule, chosen by `BillService` (see
   [Bill registration and calculation](#bill-registration-and-calculation)).
 - ⏳ **Export:** Excel only (Apache POI).
-- ❓ **Editing / deleting a bill and its debts:** cascade from Bill to Debt, or an
-  explicit delete of the debts in the service? Note the inconsistency: the Debt
-  section says "permanent record, never deleted", which contradicts deleting a
-  bill's debts. One of the two must give way (e.g. "deleted only together with its
-  bill") — **resolve before the edit/delete slice**.
 - ✅ ~~**Gas form category:** choosing a non-gas category for a gas bill would
   still be calculated.~~ **Resolved:** categories carry a SplitRule; the bill-form
   dropdowns are filtered by rule, and the `BillService` guard rejects a `GasBill`
