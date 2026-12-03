@@ -8,6 +8,8 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 
 public class BillForm {
+    // null = create, set = edit. Always taken from the URL path, never trusted from the request.
+    private Long id;
 
     @NotNull(message = "Το ποσό είναι υποχρεωτικό")
     @Digits(integer = 8, fraction = 2, message = "Έως 8 ακέραια και 2 δεκαδικά ψηφία")
@@ -42,5 +44,17 @@ public class BillForm {
 
     public void setCategoryId(Long categoryId) {
         this.categoryId = categoryId;
+    }
+
+    public Long getId() {
+        return id;
+    }
+
+    public void setId(Long id) {
+        this.id = id;
+    }
+
+    public boolean isEditing() {
+        return id != null;
     }
 }

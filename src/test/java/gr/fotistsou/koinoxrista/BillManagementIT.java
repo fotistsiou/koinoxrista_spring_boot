@@ -37,12 +37,13 @@ class BillManagementIT extends IntegrationTestBase {
     private Apartment first;
     private Bill electricity;
     private Bill cleaning;
+    private Category common;
 
     @BeforeEach
     void setUp() {
         ground = apartment("Ισόγειο");
         first = apartment("1ος");
-        Category common = category("Ρεύμα κοινοχρήστων", SplitRule.EQUAL_SPLIT);
+        common = category("Ρεύμα κοινοχρήστων", SplitRule.EQUAL_SPLIT);
 
         // Created through the real service, so debts are calculated exactly as in production
         electricity = billService.registerBill(bill(common, "100.00"));
@@ -103,6 +104,65 @@ class BillManagementIT extends IntegrationTestBase {
         assertThat(mvc.post().uri("/admin/bills/{id}/delete", electricity.getId()).with(csrf()))
                 .hasStatus(HttpStatus.FORBIDDEN);
         assertThat(billRepository.existsById(electricity.getId())).isTrue();
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    void editingBillRecalculatesItsDebtsAndKeepsOthers() {
+        assertThat(mvc.post().uri("/admin/bills/{id}", electricity.getId()).with(csrf())
+                .param("amount", "80.00")
+                .param("billDate", "2026-02-28")
+                .param("categoryId", common.getId().toString()))
+                .hasStatus(HttpStatus.FOUND)
+                .redirectedUrl().isEqualTo("/admin/bills");
+
+        Bill updated = billRepository.findById(electricity.getId()).orElseThrow();
+        assertThat(updated.getAmount()).isEqualByComparingTo("80.00");
+        assertThat(updated.getBillDate()).isEqualTo(LocalDate.of(2026, 2, 28));
+
+        // Old debts replaced, not added to: exactly two, 80.00 / 2 each
+        assertThat(debtRepository.findAllWithBillAndApartment())
+                .filteredOn(debt -> debt.getBill().getId().equals(electricity.getId()))
+                .hasSize(2)
+                .allSatisfy(debt -> assertThat(debt.getAmount()).isEqualByComparingTo("40.00"));
+
+        // The other bill is untouched: 40.00 (electricity) + 25.00 (cleaning)
+        ApartmentBalance balance = apartmentRepository.findBalance(ground.getId()).orElseThrow();
+        assertThat(balance.balance()).isEqualByComparingTo("65.00");
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    void invalidEditShowsEditFormAgainAndChangesNothing() {
+        assertThat(mvc.post().uri("/admin/bills/{id}", electricity.getId()).with(csrf())
+                .param("billDate", "2026-02-28")
+                .param("categoryId", common.getId().toString())) // amount missing
+                .hasStatusOk()
+                .hasViewName("admin/bill-form")
+                .bodyText().contains("Επεξεργασία λογαριασμού");
+
+        Bill unchanged = billRepository.findById(electricity.getId()).orElseThrow();
+        assertThat(unchanged.getAmount()).isEqualByComparingTo("100.00");
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    void editingMissingBillReturns404() {
+        assertThat(mvc.get().uri("/admin/bills/{id}/edit", 999_999L))
+                .hasStatus(HttpStatus.NOT_FOUND);
+    }
+
+    @Test
+    @WithMockUser // ROLE_USER
+    void nonAdminCannotEditBills() {
+        assertThat(mvc.post().uri("/admin/bills/{id}", electricity.getId()).with(csrf())
+                .param("amount", "1.00")
+                .param("billDate", "2026-02-28")
+                .param("categoryId", common.getId().toString()))
+                .hasStatus(HttpStatus.FORBIDDEN);
+
+        Bill unchanged = billRepository.findById(electricity.getId()).orElseThrow();
+        assertThat(unchanged.getAmount()).isEqualByComparingTo("100.00");
     }
 
     // --- test data helpers ---

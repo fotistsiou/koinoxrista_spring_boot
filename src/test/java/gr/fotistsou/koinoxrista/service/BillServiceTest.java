@@ -92,18 +92,16 @@ class BillServiceTest {
     }
 
     @Test
-    void savesNoDebtsWhenCalculatorRejectsTheBill() {
+    void rejectsPlainBillInMeterBasedCategoryBeforeSaving() {
         Category gas = category(20L, SplitRule.METER_BASED, groundFloor, firstFloor);
         Bill plainBill = bill("51.61", categoryReference(20L));
         when(categoryRepository.findById(20L)).thenReturn(Optional.of(gas));
-        when(billRepository.save(any(Bill.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         assertThatThrownBy(() -> billService.registerBill(plainBill))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("requires a GasBill");
+                .hasMessageContaining("equal-split category");
 
-        verify(billRepository).save(plainBill);
-        verifyNoInteractions(debtRepository);
+        verifyNoInteractions(billRepository, debtRepository);
     }
 
     @Test

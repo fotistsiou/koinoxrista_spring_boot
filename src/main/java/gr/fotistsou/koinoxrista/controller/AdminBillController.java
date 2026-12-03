@@ -3,6 +3,7 @@ package gr.fotistsou.koinoxrista.controller;
 import gr.fotistsou.koinoxrista.dto.BillForm;
 import gr.fotistsou.koinoxrista.entity.Bill;
 import gr.fotistsou.koinoxrista.entity.Category;
+import gr.fotistsou.koinoxrista.entity.GasBill;
 import gr.fotistsou.koinoxrista.enums.SplitRule;
 import gr.fotistsou.koinoxrista.repository.CategoryRepository;
 import gr.fotistsou.koinoxrista.service.BillService;
@@ -71,6 +72,55 @@ public class AdminBillController {
     public String listBills(Model model) {
         model.addAttribute("billsWithDebts", billService.findBillsWithDebts());
         return "admin/bills";
+    }
+
+    @GetMapping("/{id}/edit")
+    public String showEditForm(@PathVariable Long id, Model model) {
+        Bill bill;
+        try {
+            bill = billService.findBill(id);
+        } catch (EntityNotFoundException e) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, e.getMessage());
+        }
+        if (bill instanceof GasBill) {
+            // Gas bills get their own edit form in step 3c
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Gas bills are edited through the gas bill form");
+        }
+
+        BillForm billForm = new BillForm();
+        billForm.setId(bill.getId());
+        billForm.setAmount(bill.getAmount());
+        billForm.setBillDate(bill.getBillDate());
+        billForm.setCategoryId(bill.getCategory().getId());
+
+        model.addAttribute("billForm", billForm);
+        return "admin/bill-form";
+    }
+
+    @PostMapping("/{id}")
+    public String updateBill(@PathVariable Long id,
+                             @Valid @ModelAttribute("billForm") BillForm billForm,
+                             BindingResult bindingResult,
+                             RedirectAttributes redirectAttributes) {
+        billForm.setId(id); // the path decides which bill is edited, not the submitted form
+
+        if (bindingResult.hasErrors()) {
+            return "admin/bill-form";
+        }
+
+        Bill updated;
+        try {
+            updated = billService.updateBill(id, billForm.getAmount(), billForm.getBillDate(), billForm.getCategoryId());
+        } catch (EntityNotFoundException e) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, e.getMessage());
+        } catch (IllegalArgumentException e) {
+            bindingResult.reject("billError", e.getMessage());
+            return "admin/bill-form";
+        }
+
+        redirectAttributes.addFlashAttribute("successMessage",
+                "Ενημερώθηκε: " + updated.getCategory().getName() + ", " + updated.getAmount() + " €");
+        return "redirect:/admin/bills";
     }
 
     @PostMapping("/{id}/delete")

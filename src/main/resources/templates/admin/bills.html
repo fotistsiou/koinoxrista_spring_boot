@@ -42,6 +42,8 @@
                   onsubmit="return confirm('Να διαγραφεί ο λογαριασμός μαζί με τις οφειλές του;');">
                 <button type="submit">Διαγραφή</button>
             </form>
+            <a th:if="${bill.splitRule.name() == 'EQUAL_SPLIT'}"
+               th:href="@{/admin/bills/{id}/edit(id=${bill.id})}">Επεξεργασία</a>
         </td>
     </tr>
     </tbody>
