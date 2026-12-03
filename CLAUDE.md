@@ -103,7 +103,15 @@ Roadmap, in order:
      resolved: a debt is removed only together with its bill.
      (→ DOMAIN: *Deleting a bill*, *Rejected*; GLOSSARY: *@Modifying bulk delete*,
      *State changes only via POST*)
-   - 3b. **Edit plain bill** with debt recalculation — **next**.
+   - 3b. ✅ **Edit plain bill** (done): `BillService.updateBill`, one
+     `@Transactional` — update amount/date/category, snapshot the rule again,
+     `deleteByBillId`, then the same `recalculateDebts` path as registration; no
+     `save()` (dirty checking). `GET /admin/bills/{id}/edit` + `POST /admin/bills/{id}`,
+     shared `bill-form.html`, `BillForm.id` always from the path; gas bill → 404. The
+     bill/category guard now checks both directions, before saving.
+     (→ DOMAIN: *Bill editing*, *Bill registration and calculation*; GLOSSARY:
+     *Dirty checking*, *Mockito strict stubs*)
+   - 3c. **Edit gas bill** (meter data, debt recalculation) — **next**.
 4. **Excel export** (Apache POI).
 5. **Tailwind + Alpine**, custom login page.
 6. **Flyway** + `ddl-auto=validate`, explicit constraint names.
