@@ -601,6 +601,17 @@ entity, and needed for a new one.) Dirty checking compares against the state tak
 at load time and writes **only what changed**: saving a category unchanged produces
 no UPDATE, and for a collection only the changed rows are written.
 
+### Dirty checking
+**What:** At commit, Hibernate compares every managed entity with the snapshot taken
+when it was loaded and writes an `UPDATE` for whatever changed — no `save()` needed
+(see *Managed entities and dirty checking*).
+**Why it matters / when I used it:** `BillService.updateBill` loads the bill with
+`findById`, changes amount, date, category and rule, and just returns it: the
+`UPDATE` happens on commit. Calling `save()` there would only suggest that the
+entity is not tracked, when it is. The catch: it works only **inside the
+transaction** that loaded the entity; a detached entity (e.g. one built from a form)
+is not tracked, so its changes would be silently lost.
+
 ### @Modifying bulk delete
 **What:** `@Modifying` + `@Query("delete from Debt d where d.bill.id = :billId")`
 runs **one** `DELETE … WHERE` statement in the database and returns the number of
@@ -1164,6 +1175,18 @@ loading the apartment, so stubbing `apartmentRepository.findById` there would fa
 the test — the test only stubs what that path really uses. Unstubbed methods return
 defaults (`false`, `null`, empty `Optional`), which is why the success test needs no
 stub for `existsByEmail`.
+
+### Mockito strict stubs
+**What:** With `MockitoExtension`, a stub (`when(...)`) that the test never uses
+fails the test with `UnnecessaryStubbingException` (see *Mockito*).
+**Why it matters / when I used it:** When step 3b moved the bill/category guard in
+`BillService.registerBill` **before** `save()`, the old
+`savesNoDebtsWhenCalculatorRejectsTheBill` test still stubbed `billRepository.save`,
+which the new flow never reaches. Strict stubs turned that stale setup into a failure
+instead of letting it rot silently, which forced me to rewrite the test around the
+new behaviour (`rejectsPlainBillInMeterBasedCategoryBeforeSaving`: no `save` stub,
+`verifyNoInteractions(billRepository, debtRepository)`). A stub that stops being
+used is a sign that the code path changed, and the test should be updated to match.
 
 ### ArgumentCaptor / @Captor
 **What:** Captures an argument passed to a mock so the test can inspect it.

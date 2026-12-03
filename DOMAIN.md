@@ -119,7 +119,7 @@ Computed, **not stored**.
 ### ✅ Debt — table `debt`
 What **one** apartment owes for **one** bill. Derived from its bill: never edited
 or deleted on its own; it is recalculated or removed only together with its bill
-(see [Deleting a bill](#deleting-a-bill)).
+(see [Bill editing](#bill-editing), [Deleting a bill](#deleting-a-bill)).
 
 | Field | Type | Constraints |
 |---|---|---|
@@ -202,17 +202,48 @@ Debt creation — they only return each apartment's share.
 
 **`BillService.registerBill(bill)`**, `@Transactional`:
 1. Reload the category by id (fails with "Category not found" if missing).
-2. **Guard:** a `GasBill` in a category that is not `METER_BASED` is rejected —
-   before anything is saved.
+2. **Guard** (`checkBillMatchesCategory`), checked in **both directions**: a
+   `GasBill` needs a `METER_BASED` category, and a plain `Bill` needs a category
+   that is not `METER_BASED`. It runs **before anything is saved** (fail fast).
 3. Copy the category's rule to the bill (`bill.splitRule` = snapshot).
-4. Pick the calculator by `bill.splitRule`.
-5. Save the bill.
-6. Calculate the shares for the category's apartments.
-7. Save one Debt per apartment.
+4. Save the bill.
+5. `recalculateDebts`: pick the calculator by `bill.splitRule`, calculate the
+   shares for the category's apartments, save one Debt per apartment.
 
-A plain `Bill` in a `METER_BASED` category is rejected by the calculator ("requires
-a GasBill") after the bill was saved — the transaction rolls back. Any failure
-rolls back everything — there is never a bill without its debts.
+`MeterBasedSplitCalculator` keeps its own "requires a GasBill" check as **defense
+in depth**: the service guard already stops that case, but the calculator stays
+correct even when called on its own. Any failure rolls back everything — there is
+never a bill without its debts.
+
+## Bill editing
+
+Only plain bills are editable for now; gas bills come in step 3c.
+
+**`BillService.updateBill(billId, amount, billDate, categoryId)`**, `@Transactional`:
+1. Load the bill (fails with `EntityNotFoundException` → **404** if missing). A
+   `GasBill` is rejected ("Gas bills are edited through the gas bill form").
+2. Load the new category and run the same guard as registration — a plain bill may
+   move only to an `EQUAL_SPLIT` category. The edit form lists only `EQUAL_SPLIT`
+   categories anyway.
+3. Update amount, date and category, and **snapshot the category's rule again**.
+4. Delete the old debts (`DebtRepository.deleteByBillId`) — debts are derived data.
+5. Recalculate through the **same `recalculateDebts` path as registration**, so a
+   bill's debts are always computed one way.
+
+No `save()` call: the bill was loaded by `findById` inside the transaction, so it is
+a **managed entity** and dirty checking writes the `UPDATE` on commit. One
+transaction: if the recalculation fails, the old amount and the old debts stay.
+
+**Pages:** `GET /admin/bills/{id}/edit` shows the form prefilled; it returns **404**
+for a missing bill **and for a gas bill**. `POST /admin/bills/{id}` saves and
+redirects to `/admin/bills` with a success message; validation and guard errors
+re-show the form. The bills list shows the "Επεξεργασία" link only on
+`EQUAL_SPLIT` rows.
+
+**Create and edit share `admin/bill-form.html` and `BillForm`.** `BillForm.id` is
+`null` on create (`isEditing()` false) and, on edit, is **always set from the URL
+path** (`@PathVariable`) — never trusted from the submitted request. The path
+decides which bill is changed.
 
 ## Deleting a bill
 
@@ -271,7 +302,8 @@ Shares must always **sum exactly** to the bill amount.
 |---|---|---|
 | `/admin/bills/new` | plain bill form: category, amount, date | `Bill` with `EQUAL_SPLIT` |
 | `/admin/gas-bills/new` | monthly gas bill form: category, amount, Ω (`consumptionCharge`), `meterFloor`, `meterTotal`, meter apartment, date | `GasBill` with `METER_BASED` |
-| `/admin/bills` | all bills, newest first, each with its debts per apartment and a delete button | — |
+| `/admin/bills` | all bills, newest first, each with its debts per apartment, a delete button, and an edit link on plain bills | — |
+| `/admin/bills/{id}/edit` | plain bill form, prefilled (404 for a gas bill); posts to `POST /admin/bills/{id}` | updated `Bill`, debts recalculated |
 | `POST /admin/bills/{id}/delete` | — (no page; redirects to `/admin/bills`) | bill and its debts deleted |
 | `/admin/apartments` | each apartment with total debts, total payments and balance, plus a "Πληρωμή" link per row | — |
 | `/admin/payments/new` | payment form: apartment, amount, date | `Payment` |
