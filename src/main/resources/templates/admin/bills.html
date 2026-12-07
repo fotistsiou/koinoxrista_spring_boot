@@ -13,6 +13,8 @@
 
 <p th:if="${successMessage}" th:text="${successMessage}"></p>
 
+<p th:if="${errorMessage}" th:text="${errorMessage}"></p>
+
 <p th:if="${billsWithDebts.isEmpty()}">Δεν υπάρχουν λογαριασμοί.</p>
 
 <table th:unless="${billsWithDebts.isEmpty()}">
@@ -42,8 +44,7 @@
                   onsubmit="return confirm('Να διαγραφεί ο λογαριασμός μαζί με τις οφειλές του;');">
                 <button type="submit">Διαγραφή</button>
             </form>
-            <a th:if="${bill.splitRule.name() == 'EQUAL_SPLIT'}"
-               th:href="@{/admin/bills/{id}/edit(id=${bill.id})}">Επεξεργασία</a>
+            <a th:href="@{/admin/bills/{id}/edit(id=${bill.id})}">Επεξεργασία</a>
         </td>
     </tr>
     </tbody>

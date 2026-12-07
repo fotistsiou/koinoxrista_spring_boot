@@ -83,8 +83,7 @@ public class AdminBillController {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, e.getMessage());
         }
         if (bill instanceof GasBill) {
-            // Gas bills get their own edit form in step 3c
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Gas bills are edited through the gas bill form");
+            return "redirect:/admin/gas-bills/" + id + "/edit";
         }
 
         BillForm billForm = new BillForm();
@@ -129,6 +128,9 @@ public class AdminBillController {
             billService.deleteBill(id);
         } catch (EntityNotFoundException e) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, e.getMessage());
+        } catch (IllegalArgumentException e) {
+            redirectAttributes.addFlashAttribute("errorMessage", e.getMessage());
+            return "redirect:/admin/bills";
         }
         redirectAttributes.addFlashAttribute("successMessage",
                 "Ο λογαριασμός και οι οφειλές του διαγράφηκαν.");

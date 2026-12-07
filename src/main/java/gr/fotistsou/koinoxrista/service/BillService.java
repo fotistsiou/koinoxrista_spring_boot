@@ -47,7 +47,8 @@ public class BillService {
         checkBillMatchesCategory(bill, category);
 
         if (bill instanceof GasBill gasBill) {
-            snapshotPreviousReadings(gasBill, category);
+            applyPreviousReadings(gasBill,
+                    gasBillRepository.findFirstByCategoryIdOrderByBillDateDescIdDesc(category.getId()).orElse(null));
         }
 
         bill.setCategory(category);
@@ -88,10 +89,44 @@ public class BillService {
         return bill; // no save(): the bill is managed, dirty checking writes the UPDATE on commit
     }
 
+    @Transactional(readOnly = true)
+    public GasBill findLatestGasBill(Long billId) {
+        return loadLatestGasBill(billId);
+    }
+
+    @Transactional
+    public Bill updateGasBill(Long billId, GasBill changes) {
+        GasBill gasBill = loadLatestGasBill(billId);
+        Category category = loadCategory(changes.getCategory().getId());
+        checkBillMatchesCategory(gasBill, category);
+
+        gasBill.setAmount(changes.getAmount());
+        gasBill.setConsumptionCharge(changes.getConsumptionCharge());
+        gasBill.setMeterApartmentReading(changes.getMeterApartmentReading());
+        gasBill.setOtherApartmentReading(changes.getOtherApartmentReading());
+        gasBill.setMeterApartment(changes.getMeterApartment());
+        gasBill.setBillDate(changes.getBillDate());
+        gasBill.setCategory(category);
+        gasBill.setSplitRule(category.getSplitRule());
+
+        // Same rules as registration, checked against the bill before this one
+        applyPreviousReadings(gasBill, gasBillRepository
+                .findFirstByCategoryIdAndIdNotOrderByBillDateDescIdDesc(category.getId(), billId)
+                .orElse(null));
+
+        debtRepository.deleteByBillId(billId);
+        recalculateDebts(gasBill, category);
+        return gasBill;
+    }
+
     @Transactional
     public void deleteBill(Long billId) {
         Bill bill = billRepository.findById(billId)
                 .orElseThrow(() -> new EntityNotFoundException("Bill not found: " + billId));
+
+        if (bill instanceof GasBill gasBill) {
+            requireLatest(gasBill);
+        }
 
         // Debts first: debt.bill_id is a foreign key to bill
         debtRepository.deleteByBillId(billId);
@@ -145,25 +180,49 @@ public class BillService {
         return debt;
     }
 
-    // Copies the latest gas bill's readings onto the new one, so the calculator can work with differences
-    private void snapshotPreviousReadings(GasBill gasBill, Category category) {
-        gasBillRepository.findFirstByCategoryIdOrderByBillDateDescIdDesc(category.getId())
-                .ifPresent(previous -> {
-                    if (!gasBill.getBillDate().isAfter(previous.getBillDate())) {
-                        throw new IllegalArgumentException(
-                                "A gas bill must be dated after the latest one (" + previous.getBillDate() + ")");
-                    }
-                    if (!gasBill.getMeterApartment().getId().equals(previous.getMeterApartment().getId())) {
-                        throw new IllegalArgumentException(
-                                "The meter apartment must be the same as in the previous gas bill");
-                    }
-                    if (gasBill.getMeterApartmentReading() < previous.getMeterApartmentReading()
-                            || gasBill.getOtherApartmentReading() < previous.getOtherApartmentReading()) {
-                        throw new IllegalArgumentException(
-                                "A meter reading is lower than in the previous gas bill");
-                    }
-                    gasBill.setPreviousMeterApartmentReading(previous.getMeterApartmentReading());
-                    gasBill.setPreviousOtherApartmentReading(previous.getOtherApartmentReading());
-                });
+    // Same rules on create and edit: copies the previous gas bill's readings so the calculator can use differences
+    private void applyPreviousReadings(GasBill gasBill, GasBill previous) {
+        if (previous == null) {
+            // First gas bill of the category: its readings count as-is
+            gasBill.setPreviousMeterApartmentReading(null);
+            gasBill.setPreviousOtherApartmentReading(null);
+            return;
+        }
+        if (!gasBill.getBillDate().isAfter(previous.getBillDate())) {
+            throw new IllegalArgumentException(
+                    "A gas bill must be dated after the previous one (" + previous.getBillDate() + ")");
+        }
+        if (!gasBill.getMeterApartment().getId().equals(previous.getMeterApartment().getId())) {
+            throw new IllegalArgumentException(
+                    "The meter apartment must be the same as in the previous gas bill");
+        }
+        if (gasBill.getMeterApartmentReading() < previous.getMeterApartmentReading()
+                || gasBill.getOtherApartmentReading() < previous.getOtherApartmentReading()) {
+            throw new IllegalArgumentException(
+                    "A meter reading is lower than in the previous gas bill");
+        }
+        gasBill.setPreviousMeterApartmentReading(previous.getMeterApartmentReading());
+        gasBill.setPreviousOtherApartmentReading(previous.getOtherApartmentReading());
+    }
+
+    private GasBill loadLatestGasBill(Long billId) {
+        Bill bill = billRepository.findById(billId)
+                .orElseThrow(() -> new EntityNotFoundException("Bill not found: " + billId));
+        if (!(bill instanceof GasBill gasBill)) {
+            throw new EntityNotFoundException("Gas bill not found: " + billId);
+        }
+        requireLatest(gasBill);
+        return gasBill;
+    }
+
+    // Later gas bills hold a snapshot of this bill's readings, so only the latest one may change
+    private void requireLatest(GasBill gasBill) {
+        boolean isLatest = gasBillRepository
+                .findFirstByCategoryIdOrderByBillDateDescIdDesc(gasBill.getCategory().getId())
+                .map(latest -> latest.getId().equals(gasBill.getId()))
+                .orElse(false);
+        if (!isLatest) {
+            throw new IllegalArgumentException("Only the latest gas bill can be changed or deleted");
+        }
     }
 }

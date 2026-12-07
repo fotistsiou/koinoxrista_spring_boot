@@ -2,15 +2,17 @@
 <html lang="el" xmlns:th="http://www.thymeleaf.org">
 <head>
     <meta charset="UTF-8">
-    <title>Νέος λογαριασμός αερίου</title>
+    <title th:text="${gasBillForm.editing} ? 'Επεξεργασία λογαριασμού αερίου' : 'Νέος λογαριασμός αερίου'">Νέος λογαριασμός αερίου</title>
 </head>
 <body>
-<h1>Νέος μηνιαίος λογαριασμός αερίου</h1>
-<p><a th:href="@{/admin/bills/new}">Απλός λογαριασμός (ρεύμα, βλάβη, συντήρηση, απολύμανση) →</a></p>
+<h1 th:text="${gasBillForm.editing} ? 'Επεξεργασία λογαριασμού αερίου' : 'Νέος μηνιαίος λογαριασμός αερίου'">Νέος μηνιαίος λογαριασμός αερίου</h1>
+<p th:unless="${gasBillForm.editing}"><a th:href="@{/admin/bills/new}">Απλός λογαριασμός (ρεύμα, βλάβη, συντήρηση, απολύμανση) →</a></p>
+<p th:if="${gasBillForm.editing}"><a th:href="@{/admin/bills}">← Πίσω στους λογαριασμούς</a></p>
 
 <p th:if="${successMessage}" th:text="${successMessage}"></p>
 
-<form th:action="@{/admin/gas-bills}" th:object="${gasBillForm}" method="post">
+<form th:action="${gasBillForm.editing} ? @{/admin/gas-bills/{id}(id=${gasBillForm.id})} : @{/admin/gas-bills}"
+      th:object="${gasBillForm}" method="post">
 
     <div th:if="${#fields.hasGlobalErrors()}">
         <p th:each="error : ${#fields.globalErrors()}" th:text="${error}"></p>
@@ -66,7 +68,7 @@
         <span th:if="${#fields.hasErrors('billDate')}" th:errors="*{billDate}"></span>
     </div>
 
-    <button type="submit">Καταχώριση</button>
+    <button type="submit" th:text="${gasBillForm.editing} ? 'Αποθήκευση' : 'Καταχώριση'">Καταχώριση</button>
 </form>
 </body>
 </html>

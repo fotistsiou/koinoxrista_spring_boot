@@ -202,6 +202,88 @@ class BillManagementIT extends IntegrationTestBase {
         assertThat(gasBillRepository.count()).isEqualTo(1);
     }
 
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    void editingLatestGasBillRecalculatesFromThePreviousReadings() {
+        Category gas = category("Αέριο", SplitRule.METER_BASED);
+        billService.registerBill(gasBill(gas, LocalDate.of(2025, 12, 31), "10.00", "5.00", 121233, 299161));
+        // January entered with a typo in M1 (124000 instead of 124057)
+        Bill january = billService.registerBill(
+                gasBill(gas, LocalDate.of(2026, 1, 31), "44.91", "42.53", 124000, 301780));
+
+        assertThat(mvc.post().uri("/admin/gas-bills/{id}", january.getId()).with(csrf())
+                .param("categoryId", gas.getId().toString())
+                .param("amount", "44.91")
+                .param("consumptionCharge", "42.53")
+                .param("meterApartmentReading", "124057")
+                .param("otherApartmentReading", "301780")
+                .param("meterApartmentId", first.getId().toString())
+                .param("billDate", "2026-01-31"))
+                .hasStatus(HttpStatus.FOUND)
+                .redirectedUrl().isEqualTo("/admin/bills");
+
+        // toMap would fail on a duplicate apartment, so this also proves the old debts are gone
+        Map<Long, BigDecimal> shares = sharesOf(january);
+        assertThat(shares.get(first.getId())).isEqualByComparingTo("23.26");
+        assertThat(shares.get(ground.getId())).isEqualByComparingTo("21.65");
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    void olderGasBillCannotBeEditedOrDeleted() {
+        Category gas = category("Αέριο", SplitRule.METER_BASED);
+        Bill december = billService.registerBill(
+                gasBill(gas, LocalDate.of(2025, 12, 31), "10.00", "5.00", 121233, 299161));
+        billService.registerBill(gasBill(gas, LocalDate.of(2026, 1, 31), "44.91", "42.53", 124057, 301780));
+
+        assertThat(mvc.get().uri("/admin/gas-bills/{id}/edit", december.getId()))
+                .hasStatus(HttpStatus.FOUND)
+                .redirectedUrl().isEqualTo("/admin/bills");
+
+        assertThat(mvc.post().uri("/admin/bills/{id}/delete", december.getId()).with(csrf()))
+                .hasStatus(HttpStatus.FOUND)
+                .flash().containsKey("errorMessage");
+
+        assertThat(billRepository.existsById(december.getId())).isTrue();
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    void editLinkOfGasBillRedirectsToTheGasBillForm() {
+        Category gas = category("Αέριο", SplitRule.METER_BASED);
+        Bill january = billService.registerBill(
+                gasBill(gas, LocalDate.of(2026, 1, 31), "44.91", "42.53", 124057, 301780));
+
+        assertThat(mvc.get().uri("/admin/bills/{id}/edit", january.getId()))
+                .hasStatus(HttpStatus.FOUND)
+                .redirectedUrl().isEqualTo("/admin/gas-bills/" + january.getId() + "/edit");
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    void editingGasBillToADateBeforeThePreviousOneIsRejected() {
+        Category gas = category("Αέριο", SplitRule.METER_BASED);
+        billService.registerBill(gasBill(gas, LocalDate.of(2025, 12, 31), "10.00", "5.00", 121233, 299161));
+        Bill january = billService.registerBill(
+                gasBill(gas, LocalDate.of(2026, 1, 31), "44.91", "42.53", 124057, 301780));
+
+        assertThat(mvc.post().uri("/admin/gas-bills/{id}", january.getId()).with(csrf())
+                .param("categoryId", gas.getId().toString())
+                .param("amount", "44.91")
+                .param("consumptionCharge", "42.53")
+                .param("meterApartmentReading", "124057")
+                .param("otherApartmentReading", "301780")
+                .param("meterApartmentId", first.getId().toString())
+                .param("billDate", "2025-12-15"))
+                .hasStatusOk()
+                .hasViewName("admin/gas-bill-form")
+                .bodyText().contains("dated after");
+
+        // Rolled back: the UPDATE may have been flushed before the check, but nothing was committed
+        GasBill unchanged = gasBillRepository.findById(january.getId()).orElseThrow();
+        assertThat(unchanged.getBillDate()).isEqualTo(LocalDate.of(2026, 1, 31));
+    }
+
     // --- test data helpers ---
 
     private Apartment apartment(String name) {
@@ -237,5 +319,11 @@ class BillManagementIT extends IntegrationTestBase {
         bill.setOtherApartmentReading(otherReading);
         bill.setMeterApartment(first);
         return bill;
+    }
+
+    private Map<Long, BigDecimal> sharesOf(Bill bill) {
+        return debtRepository.findAllWithBillAndApartment().stream()
+                .filter(debt -> debt.getBill().getId().equals(bill.getId()))
+                .collect(Collectors.toMap(debt -> debt.getApartment().getId(), Debt::getAmount));
     }
 }
