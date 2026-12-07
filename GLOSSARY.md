@@ -693,7 +693,9 @@ in.
 - `@NotNull` on every field.
 - `@Digits(integer = 8, fraction = 2)` on money — matches `precision = 10,
   scale = 2` in the DB.
-- `@Positive` on `meterTotal` (it is a divisor), `@PositiveOrZero` on `meterFloor`.
+- `@PositiveOrZero` on both meter readings (`meterApartmentReading`,
+  `otherApartmentReading`): a meter can read 0, and neither reading is a divisor
+  any more — the calculator divides by ΔM1 + ΔM0 and handles 0 itself (Ω 50/50).
 - **No** `@Positive` on money: credit bills are negative.
 
 Validation expresses domain rules, so each annotation needs a domain reason.

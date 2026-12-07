@@ -106,15 +106,28 @@ Electricity, boiler faults/maintenance and disinfection bills are plain `Bill`s
 The monthly gas bill, which needs meter data. Shares the `id` with `bill`
 (`gas_bill.id` is a FK to `bill.id`).
 
+**Each floor has its own boiler meter; there is no total building meter.** A meter
+counts up over time, so a bill's share of the consumption comes from how much each
+meter advanced since the previous gas bill, not from the readings themselves.
+
 | Field | Type | Excel | Constraints |
 |---|---|---|---|
-| meterFloor | Integer | Μ1 — meter of the floor (1ος) | not null, column `meter_floor` |
-| meterTotal | Integer | ΜΣ — total building meter | not null, column `meter_total` |
+| meterApartmentReading | Integer | Μ1 — the meter apartment's own meter (right meter, 1ος) | not null, column `meter_apartment_reading` |
+| otherApartmentReading | Integer | Μ0 — the other participant's meter (left meter, Ισόγειο) | not null, column `other_apartment_reading` |
+| previousMeterApartmentReading | Integer | Μ1 of the previous gas bill | nullable, column `previous_meter_apartment_reading` — null on the first gas bill |
+| previousOtherApartmentReading | Integer | Μ0 of the previous gas bill | nullable, column `previous_other_apartment_reading` — null on the first gas bill |
 | consumptionCharge | BigDecimal(10,2) | Ω — consumption-based part | not null, column `consumption_charge` |
-| meterApartment | Apartment | the apartment the floor meter belongs to (currently 1ος) | `@ManyToOne(optional = false)`, FK `meter_apartment_id`, not null |
+| meterApartment | Apartment | the apartment Μ1 belongs to (currently 1ος) | `@ManyToOne(optional = false)`, FK `meter_apartment_id`, not null |
 
 **fixedCharge** (Excel: ΕΔΑ+ΔΕΣΦΑ, the fixed part) = `amount − consumptionCharge`.
 Computed, **not stored**.
+
+**Previous readings are a snapshot**, copied from the latest gas bill of the same
+category when the bill is registered (see [Gas bill registration
+rules](#gas-bill-registration-rules)). The calculator gets everything it needs from
+the bill itself, so it stays **pure** (no repository lookup), and every bill is
+**reproducible on its own**: recalculating it later gives the same debts, whatever
+bills were added after it.
 
 ### ✅ Debt — table `debt`
 What **one** apartment owes for **one** bill. Derived from its bill: never edited
@@ -178,10 +191,18 @@ apartments, Apartment does not know its categories).
 Electricity, boiler faults & maintenance (÷2); disinfection (÷3).
 
 **METER_BASED** — monthly gas bill only:
-- Ω = consumptionCharge (stored)
-- fixedCharge = amount − consumptionCharge (computed)
-- meterApartment = Ω × (meterFloor / meterTotal) + fixedCharge / 2
-- the other participating apartment (Ισόγειο) = amount − meterApartment's share
+- Ω = consumptionCharge (stored); fixedCharge = amount − Ω (computed), always
+  split 50/50
+- ΔM1 = meterApartmentReading − previousMeterApartmentReading,
+  ΔM0 = otherApartmentReading − previousOtherApartmentReading
+- **X1** (meter apartment) = Ω · ΔM1 / (ΔM1 + ΔM0) + (amount − Ω) / 2
+- **X0** (the other participating apartment, Ισόγειο) = amount − X1
+- **First gas bill of a category** (no previous readings): the readings count
+  as-is, i.e. ΔM = the reading itself.
+- **Neither boiler ran** (ΔM1 + ΔM0 = 0): Ω is split 50/50.
+
+Ω follows the hours each floor's boiler ran since the previous bill; the fixed part
+is shared equally. Rounding: see [Rounding rules](#rounding-rules).
 
 ---
 
@@ -205,9 +226,12 @@ Debt creation — they only return each apartment's share.
 2. **Guard** (`checkBillMatchesCategory`), checked in **both directions**: a
    `GasBill` needs a `METER_BASED` category, and a plain `Bill` needs a category
    that is not `METER_BASED`. It runs **before anything is saved** (fail fast).
-3. Copy the category's rule to the bill (`bill.splitRule` = snapshot).
-4. Save the bill.
-5. `recalculateDebts`: pick the calculator by `bill.splitRule`, calculate the
+3. **Gas bills only:** `snapshotPreviousReadings` — check the
+   [gas bill registration rules](#gas-bill-registration-rules) and copy the
+   previous readings onto the bill, also before anything is saved.
+4. Copy the category's rule to the bill (`bill.splitRule` = snapshot).
+5. Save the bill.
+6. `recalculateDebts`: pick the calculator by `bill.splitRule`, calculate the
    shares for the category's apartments, save one Debt per apartment.
 
 `MeterBasedSplitCalculator` keeps its own "requires a GasBill" check as **defense
@@ -215,9 +239,35 @@ in depth**: the service guard already stops that case, but the calculator stays
 correct even when called on its own. Any failure rolls back everything — there is
 never a bill without its debts.
 
+### Gas bill registration rules
+
+`BillService.snapshotPreviousReadings` looks up the **latest gas bill of the same
+category** (`GasBillRepository.findFirstByCategoryIdOrderByBillDateDescIdDesc`).
+
+- **None found** → this is the first gas bill: the previous readings stay `null`
+  and the calculator counts the readings as-is.
+- **Found** → the new bill must:
+  1. be **dated after** the latest one;
+  2. keep the **same meter apartment**;
+  3. **not have lower readings** (Μ1 and Μ0 each ≥ the latest bill's).
+
+  Then the latest bill's Μ1 / Μ0 are copied into `previousMeterApartmentReading` /
+  `previousOtherApartmentReading`.
+
+Each rule throws `IllegalArgumentException`, which the gas form shows as a form
+error. The calculator's own "no negative ΔM" guard is defense in depth for the same
+rule.
+
+⏳ **Planned for step 3c:** only the **latest** gas bill of a category may be edited
+or deleted. Changing or removing an older one would leave the next bill's snapshot
+of "previous readings" pointing at values that no longer exist; with the
+latest-only rule, **no snapshot can become stale**. Today `deleteBill` still accepts
+any gas bill.
+
 ## Bill editing
 
-Only plain bills are editable for now; gas bills come in step 3c.
+Only plain bills are editable for now; gas bills come in step 3c (latest gas bill
+of a category only — see [Gas bill registration rules](#gas-bill-registration-rules)).
 
 **`BillService.updateBill(billId, amount, billDate, categoryId)`**, `@Transactional`:
 1. Load the bill (fails with `EntityNotFoundException` → **404** if missing). A
@@ -287,12 +337,13 @@ Shares must always **sum exactly** to the bill amount.
 - Works for negative amounts too: −4.55 ÷ 2 → −2.28 / −2.27.
 
 **METER_BASED**
-- meter share = Ω × meterFloor ÷ meterTotal + fixedCharge ÷ 2, rounded
-  **HALF_UP** to 2 decimals **once, at the end** (the intermediate division keeps
-  10 decimals).
-- The other apartment gets `amount − meter share`.
+- X1 = Ω · ΔM1 ÷ (ΔM1 + ΔM0) + (amount − Ω) ÷ 2 is rounded **HALF_UP** to 2
+  decimals **once, at the end, and only X1** (the intermediate division keeps 10
+  decimals).
+- X0 = `amount − X1`, never rounded on its own — so X1 + X0 = amount exactly.
 - Guards (each throws `IllegalArgumentException`): the bill must be a `GasBill`,
-  there must be exactly 2 participants, and `meterApartment` must be one of them.
+  there must be exactly 2 participants, `meterApartment` must be one of them, and
+  no ΔM may be negative (a reading lower than the previous one).
 
 ---
 
@@ -301,7 +352,7 @@ Shares must always **sum exactly** to the bill amount.
 | URL | Page | Result |
 |---|---|---|
 | `/admin/bills/new` | plain bill form: category, amount, date | `Bill` with `EQUAL_SPLIT` |
-| `/admin/gas-bills/new` | monthly gas bill form: category, amount, Ω (`consumptionCharge`), `meterFloor`, `meterTotal`, meter apartment, date | `GasBill` with `METER_BASED` |
+| `/admin/gas-bills/new` | monthly gas bill form: category, amount, Ω (`consumptionCharge`), Μ1 (`meterApartmentReading`), Μ0 (`otherApartmentReading`), meter apartment, date | `GasBill` with `METER_BASED` |
 | `/admin/bills` | all bills, newest first, each with its debts per apartment, a delete button, and an edit link on plain bills | — |
 | `/admin/bills/{id}/edit` | plain bill form, prefilled (404 for a gas bill); posts to `POST /admin/bills/{id}` | updated `Bill`, debts recalculated |
 | `POST /admin/bills/{id}/delete` | — (no page; redirects to `/admin/bills`) | bill and its debts deleted |
@@ -471,11 +522,11 @@ re-proposed without new information.
   **Resolved:** on the Category (`Category.apartments`, `@ManyToMany`). History is
   safe: Debts are computed once, when a bill is entered, and stored — so later
   changes to a category's apartments affect only future bills.
-- ✅ ~~**Floor meter owner:** which apartment does the floor meter (`meterFloor`)
-  belong to?~~ **Resolved:** stored on GasBill as `meterApartment`, next to
-  `meterFloor` — never null, and each bill keeps its own value, so history stays
-  correct. Not on Category (would be null for every non-gas category), not on
-  Apartment (a gas concept on an unrelated entity), and never as a hard-coded
+- ✅ ~~**Floor meter owner:** which apartment does the Μ1 meter
+  (`meterApartmentReading`) belong to?~~ **Resolved:** stored on GasBill as
+  `meterApartment`, next to `meterApartmentReading` — never null, and each bill
+  keeps its own value, so history stays correct. Not on Category (would be null
+  for every non-gas category), not on Apartment (a gas concept on an unrelated entity), and never as a hard-coded
   apartment name in the service.
 - ✅ ~~**Where the split logic lives:** methods on the `SplitRule` enum, or a
   calculation service that switches on the rule?~~ **Resolved:** Strategy pattern

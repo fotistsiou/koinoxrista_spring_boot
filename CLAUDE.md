@@ -35,8 +35,9 @@ A bullet with no pointer (e.g. naming) is defined only here.
   (→ GLOSSARY: *toString() in entities*)
 - **Relationships** stay unidirectional unless a real need appears.
   (→ GLOSSARY: *Unidirectional vs bidirectional relationships*)
-- **Naming:** short, complete, uniform names with a stable prefix plus a qualifier
-  (e.g. `meterFloor` / `meterTotal`); never Excel shorthand like `m1` / `mS`.
+- **Naming:** short, complete, uniform names with a shared stem plus a qualifier
+  (e.g. `meterApartmentReading` / `otherApartmentReading`); never Excel shorthand
+  like `m1` / `m0`.
 - **Layers:** no pass-through services; a service appears only when there is real
   business logic. (→ GLOSSARY: *Service layer*)
 - **Money division** always with an explicit scale and `RoundingMode`; split
@@ -111,7 +112,15 @@ Roadmap, in order:
      bill/category guard now checks both directions, before saving.
      (→ DOMAIN: *Bill editing*, *Bill registration and calculation*; GLOSSARY:
      *Dirty checking*, *Mockito strict stubs*)
-   - 3c. **Edit gas bill** (meter data, debt recalculation) — **next**.
+   - ✅ **Gas split fix** (done): each floor has its own boiler meter (Μ1 =
+     `meterApartmentReading`, Μ0 = `otherApartmentReading`, no total meter); Ω is
+     split by ΔM1 / (ΔM1 + ΔM0) since the previous gas bill, the fixed part 50/50.
+     Previous readings are snapshotted on the bill at registration
+     (`BillService.snapshotPreviousReadings`: later date, same meter apartment, no
+     lower readings), so the calculator stays pure. Form fields renamed to match.
+     (→ DOMAIN: *GasBill*, *Split rules*, *Gas bill registration rules*)
+   - 3c. **Edit the latest gas bill** of a category, and the **latest-only rule for
+     delete** too, so no previous-readings snapshot can become stale — **next**.
 4. **Excel export** (Apache POI).
 5. **Tailwind + Alpine**, custom login page.
 6. **Flyway** + `ddl-auto=validate`, explicit constraint names.
