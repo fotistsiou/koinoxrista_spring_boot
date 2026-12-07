@@ -5,6 +5,7 @@ import gr.fotistsou.koinoxrista.enums.SplitRule;
 import gr.fotistsou.koinoxrista.repository.BillRepository;
 import gr.fotistsou.koinoxrista.repository.CategoryRepository;
 import gr.fotistsou.koinoxrista.repository.DebtRepository;
+import gr.fotistsou.koinoxrista.repository.GasBillRepository;
 import gr.fotistsou.koinoxrista.service.split.EqualSplitCalculator;
 import gr.fotistsou.koinoxrista.service.split.MeterBasedSplitCalculator;
 import org.junit.jupiter.api.BeforeEach;
@@ -39,6 +40,8 @@ class BillServiceTest {
     private DebtRepository debtRepository;
     @Captor
     private ArgumentCaptor<List<Debt>> debtsCaptor;
+    @Mock
+    private GasBillRepository gasBillRepository;
 
     private BillService billService;
     private Apartment groundFloor;
@@ -48,7 +51,7 @@ class BillServiceTest {
     void setUp() {
         billService = new BillService(
                 List.of(new EqualSplitCalculator(), new MeterBasedSplitCalculator()),
-                billRepository, categoryRepository, debtRepository);
+                billRepository, categoryRepository, debtRepository, gasBillRepository);
         groundFloor = apartment(1L, "Ισόγειο");
         firstFloor = apartment(2L, "1ος");
     }

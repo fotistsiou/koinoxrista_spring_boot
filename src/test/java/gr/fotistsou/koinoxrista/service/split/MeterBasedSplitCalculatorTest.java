@@ -31,24 +31,39 @@ class MeterBasedSplitCalculatorTest {
         secondFloor = apartment(3L, "2ος");
     }
 
-    // Real months from the 2025 gas Excel. Expected values are the Excel X1 / X0, rounded to cents.
-    @ParameterizedTest(name = "{index}: amount={0}, consumption={1} -> meter={4}, other={5}")
+    // Real months from the 2026 gas Excel (rows "Χ1 σωστό" / "Χ0 σωστό"), rounded to cents.
+    // M1 = first floor (meter apartment), M0 = ground floor. Empty previous readings = first gas bill.
+    @ParameterizedTest(name = "{index}: amount={0}, Ω={1}, M1 {2}->{4}, M0 {3}->{5} -> X1={6}, X0={7}")
     @CsvSource({
-            "51.61,  48.69,  115588, 291955, 20.74, 30.87",   // January
-            "100.25, 101.81, 118367, 294985, 40.07, 60.18",   // February: consumption above amount
-            "41.21,  0,      120634, 298341, 20.61, 20.60",   // March: no consumption (Ω = 0)
-            "-0.17,  2.50,   121233, 299161, -0.32,  0.15"    // December: negative bill
+            "44.91,  42.53,  121233, 299161, 124057, 301780, 23.26, 21.65",   // January: previous = December 2025
+            "161.25, 126.74, 124057, 301780, 126462, 307313, 55.65, 105.60",  // February
+            "13.81,  13.03,  127811, 312427, 127811, 312487, 0.39,  13.42",   // May: first floor did not run
+            "1.28,   6.69,   127811, 312487, 127811, 312487, 0.64,  0.64",    // June: neither ran -> Ω 50/50
+            "16.29,  15.37,  127873, 312487, 128596, 312487, 15.83, 0.46",    // November: ground floor did not run
+            "50.00,  40.00,  ,       ,       100,    300,    15.00, 35.00"    // first gas bill: readings as-is
     })
     void matchesExcelResults(BigDecimal amount, BigDecimal consumptionCharge,
-                             Integer meterFloor, Integer meterTotal,
+                             Integer previousMeterReading, Integer previousOtherReading,
+                             Integer meterReading, Integer otherReading,
                              BigDecimal expectedMeterShare, BigDecimal expectedOtherShare) {
-        GasBill bill = gasBill(amount, consumptionCharge, meterFloor, meterTotal, firstFloor);
+        GasBill bill = gasBill(amount, consumptionCharge,
+                previousMeterReading, previousOtherReading, meterReading, otherReading, firstFloor);
 
         Map<Apartment, BigDecimal> result = calculator.calculate(bill, Set.of(groundFloor, firstFloor));
 
         assertThat(result.get(firstFloor)).isEqualByComparingTo(expectedMeterShare);
         assertThat(result.get(groundFloor)).isEqualByComparingTo(expectedOtherShare);
         assertThat(sum(result)).isEqualByComparingTo(amount);
+    }
+
+    @Test
+    void throwsWhenAReadingIsLowerThanThePreviousOne() {
+        GasBill bill = gasBill(new BigDecimal("44.91"), new BigDecimal("42.53"),
+                121233, 299161, 121000, 301780, firstFloor);
+
+        assertThatThrownBy(() -> calculator.calculate(bill, Set.of(groundFloor, firstFloor)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("lower than the previous one");
     }
 
     @Test
@@ -63,7 +78,8 @@ class MeterBasedSplitCalculatorTest {
 
     @Test
     void throwsWhenParticipantsAreNotExactlyTwo() {
-        GasBill bill = gasBill(new BigDecimal("51.61"), new BigDecimal("48.69"), 115588, 291955, firstFloor);
+        GasBill bill = gasBill(new BigDecimal("44.91"), new BigDecimal("42.53"),
+                121233, 299161, 124057, 301780, firstFloor);
 
         assertThatThrownBy(() -> calculator.calculate(bill, Set.of(groundFloor, firstFloor, secondFloor)))
                 .isInstanceOf(IllegalArgumentException.class)
@@ -72,7 +88,8 @@ class MeterBasedSplitCalculatorTest {
 
     @Test
     void throwsWhenMeterApartmentIsNotAParticipant() {
-        GasBill bill = gasBill(new BigDecimal("51.61"), new BigDecimal("48.69"), 115588, 291955, secondFloor);
+        GasBill bill = gasBill(new BigDecimal("44.91"), new BigDecimal("42.53"),
+                121233, 299161, 124057, 301780, secondFloor);
 
         assertThatThrownBy(() -> calculator.calculate(bill, Set.of(groundFloor, firstFloor)))
                 .isInstanceOf(IllegalArgumentException.class)
@@ -89,12 +106,15 @@ class MeterBasedSplitCalculatorTest {
     }
 
     private GasBill gasBill(BigDecimal amount, BigDecimal consumptionCharge,
-                            Integer meterFloor, Integer meterTotal, Apartment meterApartment) {
+                            Integer previousMeterReading, Integer previousOtherReading,
+                            Integer meterReading, Integer otherReading, Apartment meterApartment) {
         GasBill bill = new GasBill();
         bill.setAmount(amount);
         bill.setConsumptionCharge(consumptionCharge);
-        bill.setMeterFloor(meterFloor);
-        bill.setMeterTotal(meterTotal);
+        bill.setPreviousMeterApartmentReading(previousMeterReading);
+        bill.setPreviousOtherApartmentReading(previousOtherReading);
+        bill.setMeterApartmentReading(meterReading);
+        bill.setOtherApartmentReading(otherReading);
         bill.setMeterApartment(meterApartment);
         return bill;
     }

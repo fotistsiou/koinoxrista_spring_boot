@@ -64,8 +64,8 @@ public class AdminGasBillController {
         GasBill bill = new GasBill();
         bill.setAmount(form.getAmount());
         bill.setConsumptionCharge(form.getConsumptionCharge());
-        bill.setMeterFloor(form.getMeterFloor());
-        bill.setMeterTotal(form.getMeterTotal());
+        bill.setMeterApartmentReading(form.getMeterFloor());
+        bill.setOtherApartmentReading(form.getMeterTotal());
         bill.setMeterApartment(apartmentRepository.getReferenceById(form.getMeterApartmentId()));
         bill.setBillDate(form.getBillDate());
         bill.setCategory(categoryRepository.getReferenceById(form.getCategoryId()));

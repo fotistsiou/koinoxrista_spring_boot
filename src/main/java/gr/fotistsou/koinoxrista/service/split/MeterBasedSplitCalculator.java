@@ -41,11 +41,23 @@ public class MeterBasedSplitCalculator implements SplitCalculator {
 
         BigDecimal amount = gasBill.getAmount();
         BigDecimal consumptionCharge = gasBill.getConsumptionCharge(); // Ω
-        BigDecimal fixedCharge = amount.subtract(consumptionCharge);   // ΕΔΑ+ΔΕΣΦΑ
+        BigDecimal fixedCharge = amount.subtract(consumptionCharge);   // ΕΔΑ+ΔΕΣΦΑ, always split 50/50
 
-        BigDecimal meterShare = consumptionCharge
-                .multiply(BigDecimal.valueOf(gasBill.getMeterFloor()))
-                .divide(BigDecimal.valueOf(gasBill.getMeterTotal()), 10, RoundingMode.HALF_UP)
+        long meterDelta = delta(gasBill.getMeterApartmentReading(), gasBill.getPreviousMeterApartmentReading());
+        long otherDelta = delta(gasBill.getOtherApartmentReading(), gasBill.getPreviousOtherApartmentReading());
+        if (meterDelta < 0 || otherDelta < 0) {
+            throw new IllegalArgumentException(
+                    "A meter reading is lower than the previous one on bill " + bill.getId());
+        }
+
+        // Ω follows the hours each floor's boiler ran since the previous bill; if neither ran, 50/50
+        BigDecimal consumptionShare = (meterDelta + otherDelta == 0)
+                ? consumptionCharge.divide(BigDecimal.TWO)
+                : consumptionCharge
+                        .multiply(BigDecimal.valueOf(meterDelta))
+                        .divide(BigDecimal.valueOf(meterDelta + otherDelta), 10, RoundingMode.HALF_UP);
+
+        BigDecimal meterShare = consumptionShare
                 .add(fixedCharge.divide(BigDecimal.TWO))
                 .setScale(2, RoundingMode.HALF_UP);
         BigDecimal otherShare = amount.subtract(meterShare);
@@ -56,5 +68,10 @@ public class MeterBasedSplitCalculator implements SplitCalculator {
                 .forEach(apartment -> result.put(apartment,
                         apartment.getId().equals(meterApartmentId) ? meterShare : otherShare));
         return result;
+    }
+
+    // First gas bill: there is no previous reading, so the reading itself counts as the consumption
+    private static long delta(Integer current, Integer previous) {
+        return previous == null ? current : (long) current - previous;
     }
 }

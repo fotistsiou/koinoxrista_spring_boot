@@ -1,16 +1,9 @@
 package gr.fotistsou.koinoxrista;
 
 import gr.fotistsou.koinoxrista.dto.ApartmentBalance;
-import gr.fotistsou.koinoxrista.entity.Apartment;
-import gr.fotistsou.koinoxrista.entity.Bill;
-import gr.fotistsou.koinoxrista.entity.Category;
-import gr.fotistsou.koinoxrista.entity.Debt;
-import gr.fotistsou.koinoxrista.entity.GasBill;
+import gr.fotistsou.koinoxrista.entity.*;
 import gr.fotistsou.koinoxrista.enums.SplitRule;
-import gr.fotistsou.koinoxrista.repository.ApartmentRepository;
-import gr.fotistsou.koinoxrista.repository.BillRepository;
-import gr.fotistsou.koinoxrista.repository.CategoryRepository;
-import gr.fotistsou.koinoxrista.repository.DebtRepository;
+import gr.fotistsou.koinoxrista.repository.*;
 import gr.fotistsou.koinoxrista.service.BillService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -20,18 +13,28 @@ import org.springframework.security.test.context.support.WithMockUser;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 
 class BillManagementIT extends IntegrationTestBase {
 
-    @Autowired private ApartmentRepository apartmentRepository;
-    @Autowired private CategoryRepository categoryRepository;
-    @Autowired private BillRepository billRepository;
-    @Autowired private DebtRepository debtRepository;
-    @Autowired private BillService billService;
+    @Autowired
+    private ApartmentRepository apartmentRepository;
+    @Autowired
+    private CategoryRepository categoryRepository;
+    @Autowired
+    private BillRepository billRepository;
+    @Autowired
+    private DebtRepository debtRepository;
+    @Autowired
+    private BillService billService;
+    @Autowired
+    private GasBillRepository gasBillRepository;
 
     private Apartment ground;
     private Apartment first;
@@ -76,8 +79,8 @@ class BillManagementIT extends IntegrationTestBase {
         gasBill.setBillDate(LocalDate.of(2026, 1, 31));
         gasBill.setAmount(new BigDecimal("51.61"));
         gasBill.setConsumptionCharge(new BigDecimal("48.69"));
-        gasBill.setMeterFloor(115588);
-        gasBill.setMeterTotal(291955);
+        gasBill.setMeterApartmentReading(115588);
+        gasBill.setOtherApartmentReading(291955);
         gasBill.setMeterApartment(first);
         Bill saved = billService.registerBill(gasBill);
 
@@ -99,7 +102,8 @@ class BillManagementIT extends IntegrationTestBase {
     }
 
     @Test
-    @WithMockUser // ROLE_USER
+    @WithMockUser
+        // ROLE_USER
     void nonAdminCannotDeleteBills() {
         assertThat(mvc.post().uri("/admin/bills/{id}/delete", electricity.getId()).with(csrf()))
                 .hasStatus(HttpStatus.FORBIDDEN);
@@ -153,7 +157,8 @@ class BillManagementIT extends IntegrationTestBase {
     }
 
     @Test
-    @WithMockUser // ROLE_USER
+    @WithMockUser
+        // ROLE_USER
     void nonAdminCannotEditBills() {
         assertThat(mvc.post().uri("/admin/bills/{id}", electricity.getId()).with(csrf())
                 .param("amount", "1.00")
@@ -163,6 +168,38 @@ class BillManagementIT extends IntegrationTestBase {
 
         Bill unchanged = billRepository.findById(electricity.getId()).orElseThrow();
         assertThat(unchanged.getAmount()).isEqualByComparingTo("100.00");
+    }
+
+    @Test
+    void secondGasBillIsSplitByMeterDifferencesSinceThePreviousOne() {
+        Category gas = category("Αέριο", SplitRule.METER_BASED);
+        billService.registerBill(gasBill(gas, LocalDate.of(2025, 12, 31), "10.00", "5.00", 121233, 299161));
+        Bill january = billService.registerBill(
+                gasBill(gas, LocalDate.of(2026, 1, 31), "44.91", "42.53", 124057, 301780));
+
+        GasBill saved = gasBillRepository.findById(january.getId()).orElseThrow();
+        assertThat(saved.getPreviousMeterApartmentReading()).isEqualTo(121233);
+        assertThat(saved.getPreviousOtherApartmentReading()).isEqualTo(299161);
+
+        // January 2026 from the gas Excel: X1 = 23.26 (first floor), X0 = 21.65 (ground floor)
+        Map<Long, BigDecimal> shares = debtRepository.findAllWithBillAndApartment().stream()
+                .filter(debt -> debt.getBill().getId().equals(january.getId()))
+                .collect(Collectors.toMap(debt -> debt.getApartment().getId(), Debt::getAmount));
+        assertThat(shares.get(first.getId())).isEqualByComparingTo("23.26");
+        assertThat(shares.get(ground.getId())).isEqualByComparingTo("21.65");
+    }
+
+    @Test
+    void gasBillDatedBeforeTheLatestOneIsRejectedAndNothingIsSaved() {
+        Category gas = category("Αέριο", SplitRule.METER_BASED);
+        billService.registerBill(gasBill(gas, LocalDate.of(2026, 1, 31), "44.91", "42.53", 124057, 301780));
+
+        assertThatThrownBy(() -> billService.registerBill(
+                gasBill(gas, LocalDate.of(2025, 12, 31), "10.00", "5.00", 121233, 299161)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("dated after");
+
+        assertThat(gasBillRepository.count()).isEqualTo(1);
     }
 
     // --- test data helpers ---
@@ -186,6 +223,19 @@ class BillManagementIT extends IntegrationTestBase {
         bill.setCategory(category);
         bill.setBillDate(LocalDate.of(2026, 1, 31));
         bill.setAmount(new BigDecimal(amount));
+        return bill;
+    }
+
+    private GasBill gasBill(Category category, LocalDate billDate, String amount, String consumptionCharge,
+                            int meterReading, int otherReading) {
+        GasBill bill = new GasBill();
+        bill.setCategory(category);
+        bill.setBillDate(billDate);
+        bill.setAmount(new BigDecimal(amount));
+        bill.setConsumptionCharge(new BigDecimal(consumptionCharge));
+        bill.setMeterApartmentReading(meterReading);
+        bill.setOtherApartmentReading(otherReading);
+        bill.setMeterApartment(first);
         return bill;
     }
 }

@@ -5,6 +5,7 @@ import gr.fotistsou.koinoxrista.enums.SplitRule;
 import gr.fotistsou.koinoxrista.repository.BillRepository;
 import gr.fotistsou.koinoxrista.repository.CategoryRepository;
 import gr.fotistsou.koinoxrista.repository.DebtRepository;
+import gr.fotistsou.koinoxrista.repository.GasBillRepository;
 import gr.fotistsou.koinoxrista.service.split.SplitCalculator;
 import jakarta.persistence.EntityNotFoundException;
 import org.springframework.stereotype.Service;
@@ -25,22 +26,29 @@ public class BillService {
     private final BillRepository billRepository;
     private final CategoryRepository categoryRepository;
     private final DebtRepository debtRepository;
+    private final GasBillRepository gasBillRepository;
 
     public BillService(List<SplitCalculator> calculators,
                        BillRepository billRepository,
                        CategoryRepository categoryRepository,
-                       DebtRepository debtRepository) {
+                       DebtRepository debtRepository,
+                       GasBillRepository gasBillRepository) {
         this.calculators = calculators.stream()
                 .collect(Collectors.toMap(SplitCalculator::supportedRule, Function.identity()));
         this.billRepository = billRepository;
         this.categoryRepository = categoryRepository;
         this.debtRepository = debtRepository;
+        this.gasBillRepository = gasBillRepository;
     }
 
     @Transactional
     public Bill registerBill(Bill bill) {
         Category category = loadCategory(bill.getCategory().getId());
         checkBillMatchesCategory(bill, category);
+
+        if (bill instanceof GasBill gasBill) {
+            snapshotPreviousReadings(gasBill, category);
+        }
 
         bill.setCategory(category);
         bill.setSplitRule(category.getSplitRule());
@@ -135,5 +143,27 @@ public class BillService {
         debt.setApartment(apartment);
         debt.setAmount(amount);
         return debt;
+    }
+
+    // Copies the latest gas bill's readings onto the new one, so the calculator can work with differences
+    private void snapshotPreviousReadings(GasBill gasBill, Category category) {
+        gasBillRepository.findFirstByCategoryIdOrderByBillDateDescIdDesc(category.getId())
+                .ifPresent(previous -> {
+                    if (!gasBill.getBillDate().isAfter(previous.getBillDate())) {
+                        throw new IllegalArgumentException(
+                                "A gas bill must be dated after the latest one (" + previous.getBillDate() + ")");
+                    }
+                    if (!gasBill.getMeterApartment().getId().equals(previous.getMeterApartment().getId())) {
+                        throw new IllegalArgumentException(
+                                "The meter apartment must be the same as in the previous gas bill");
+                    }
+                    if (gasBill.getMeterApartmentReading() < previous.getMeterApartmentReading()
+                            || gasBill.getOtherApartmentReading() < previous.getOtherApartmentReading()) {
+                        throw new IllegalArgumentException(
+                                "A meter reading is lower than in the previous gas bill");
+                    }
+                    gasBill.setPreviousMeterApartmentReading(previous.getMeterApartmentReading());
+                    gasBill.setPreviousOtherApartmentReading(previous.getOtherApartmentReading());
+                });
     }
 }
