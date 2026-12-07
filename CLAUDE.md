@@ -97,7 +97,7 @@ Roadmap, in order:
 
    **Phase A (steps 1–2) complete — pending the phase gate.**
 
-3. **Edit/delete bill and debts**:
+3. ✅ **Edit/delete bill and debts** (done):
    - 3a. ✅ **Delete bill** (done): `BillService.deleteBill`, one `@Transactional` —
      debts first (`@Modifying` bulk `DebtRepository.deleteByBillId`), then the bill;
      hard delete; `POST /admin/bills/{id}/delete`, missing bill → 404. Open question
@@ -108,7 +108,8 @@ Roadmap, in order:
      `@Transactional` — update amount/date/category, snapshot the rule again,
      `deleteByBillId`, then the same `recalculateDebts` path as registration; no
      `save()` (dirty checking). `GET /admin/bills/{id}/edit` + `POST /admin/bills/{id}`,
-     shared `bill-form.html`, `BillForm.id` always from the path; gas bill → 404. The
+     shared `bill-form.html`, `BillForm.id` always from the path; a gas bill is
+     redirected to the gas form (since 3c). The
      bill/category guard now checks both directions, before saving.
      (→ DOMAIN: *Bill editing*, *Bill registration and calculation*; GLOSSARY:
      *Dirty checking*, *Mockito strict stubs*)
@@ -116,12 +117,21 @@ Roadmap, in order:
      `meterApartmentReading`, Μ0 = `otherApartmentReading`, no total meter); Ω is
      split by ΔM1 / (ΔM1 + ΔM0) since the previous gas bill, the fixed part 50/50.
      Previous readings are snapshotted on the bill at registration
-     (`BillService.snapshotPreviousReadings`: later date, same meter apartment, no
+     (`BillService.applyPreviousReadings`: later date, same meter apartment, no
      lower readings), so the calculator stays pure. Form fields renamed to match.
      (→ DOMAIN: *GasBill*, *Split rules*, *Gas bill registration rules*)
-   - 3c. **Edit the latest gas bill** of a category, and the **latest-only rule for
-     delete** too, so no previous-readings snapshot can become stale — **next**.
-4. **Excel export** (Apache POI).
+   - 3c. ✅ **Edit the latest gas bill** (done): `BillService.updateGasBill`, one
+     `@Transactional` — `GET /admin/gas-bills/{id}/edit` + `POST /admin/gas-bills/{id}`,
+     shared `gas-bill-form.html`. Only the latest gas bill of a category may be
+     edited or deleted (`requireLatest`), so no previous-readings snapshot can become
+     stale. Edit re-runs `applyPreviousReadings` against the bill before it (snapshot
+     reset to `null` if there is none), then `deleteByBillId` + `recalculateDebts`.
+     An older gas bill on edit/delete → flash `errorMessage` on `/admin/bills`.
+     (→ DOMAIN: *Latest-only rule for gas bills*, *Bill editing*, *Deleting a bill*)
+4. **Excel export** (Apache POI) — **next**.
+
+   **Phase B (steps 3–4): the phase gate comes after step 4.**
+
 5. **Tailwind + Alpine**, custom login page.
 6. **Flyway** + `ddl-auto=validate`, explicit constraint names.
 7. **Multi-stage Dockerfile**; `prod` and `demo` profiles, profile chosen outside

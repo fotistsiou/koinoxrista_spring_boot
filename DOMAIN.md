@@ -122,12 +122,14 @@ meter advanced since the previous gas bill, not from the readings themselves.
 **fixedCharge** (Excel: ΕΔΑ+ΔΕΣΦΑ, the fixed part) = `amount − consumptionCharge`.
 Computed, **not stored**.
 
-**Previous readings are a snapshot**, copied from the latest gas bill of the same
-category when the bill is registered (see [Gas bill registration
+**Previous readings are a snapshot**, copied from the previous gas bill of the same
+category when the bill is registered or edited (see [Gas bill registration
 rules](#gas-bill-registration-rules)). The calculator gets everything it needs from
 the bill itself, so it stays **pure** (no repository lookup), and every bill is
 **reproducible on its own**: recalculating it later gives the same debts, whatever
-bills were added after it.
+bills were added after it. Only the latest gas bill of a category may be edited or
+deleted, so no snapshot can become stale (see [Latest-only
+rule](#latest-only-rule-for-gas-bills)).
 
 ### ✅ Debt — table `debt`
 What **one** apartment owes for **one** bill. Derived from its bill: never edited
@@ -226,7 +228,7 @@ Debt creation — they only return each apartment's share.
 2. **Guard** (`checkBillMatchesCategory`), checked in **both directions**: a
    `GasBill` needs a `METER_BASED` category, and a plain `Bill` needs a category
    that is not `METER_BASED`. It runs **before anything is saved** (fail fast).
-3. **Gas bills only:** `snapshotPreviousReadings` — check the
+3. **Gas bills only:** `applyPreviousReadings` — check the
    [gas bill registration rules](#gas-bill-registration-rules) and copy the
    previous readings onto the bill, also before anything is saved.
 4. Copy the category's rule to the bill (`bill.splitRule` = snapshot).
@@ -241,33 +243,54 @@ never a bill without its debts.
 
 ### Gas bill registration rules
 
-`BillService.snapshotPreviousReadings` looks up the **latest gas bill of the same
-category** (`GasBillRepository.findFirstByCategoryIdOrderByBillDateDescIdDesc`).
+`BillService.applyPreviousReadings(gasBill, previous)` checks a gas bill against the
+**previous gas bill of the same category**. Registration and editing share it; only
+the lookup of `previous` differs:
 
-- **None found** → this is the first gas bill: the previous readings stay `null`
-  and the calculator counts the readings as-is.
-- **Found** → the new bill must:
-  1. be **dated after** the latest one;
+- **Registration:** the latest gas bill of the category
+  (`GasBillRepository.findFirstByCategoryIdOrderByBillDateDescIdDesc`).
+- **Edit:** the latest gas bill of the category **other than the edited one**
+  (`findFirstByCategoryIdAndIdNotOrderByBillDateDescIdDesc`) — i.e. the bill before
+  it.
+
+Then:
+
+- **No previous bill** → this is the first gas bill: the previous readings are set
+  to `null` and the calculator counts the readings as-is. On edit this also
+  **resets** any old snapshot (e.g. the bill is moved to a `METER_BASED` category
+  that has no other gas bills).
+- **Previous bill found** → the bill must:
+  1. be **dated after** the previous one;
   2. keep the **same meter apartment**;
-  3. **not have lower readings** (Μ1 and Μ0 each ≥ the latest bill's).
+  3. **not have lower readings** (Μ1 and Μ0 each ≥ the previous bill's).
 
-  Then the latest bill's Μ1 / Μ0 are copied into `previousMeterApartmentReading` /
+  Then the previous bill's Μ1 / Μ0 are copied into `previousMeterApartmentReading` /
   `previousOtherApartmentReading`.
 
 Each rule throws `IllegalArgumentException`, which the gas form shows as a form
 error. The calculator's own "no negative ΔM" guard is defense in depth for the same
 rule.
 
-⏳ **Planned for step 3c:** only the **latest** gas bill of a category may be edited
-or deleted. Changing or removing an older one would leave the next bill's snapshot
-of "previous readings" pointing at values that no longer exist; with the
-latest-only rule, **no snapshot can become stale**. Today `deleteBill` still accepts
-any gas bill.
+### Latest-only rule for gas bills
+
+Only the **latest** gas bill of a category (by date, then id) may be **edited or
+deleted** — `BillService.requireLatest`, used by `updateGasBill` (through
+`loadLatestGasBill`) and by `deleteBill`. The next bill holds a snapshot of this
+bill's readings, so changing or removing an older one would leave that snapshot
+pointing at values that no longer exist; with the latest-only rule, **no snapshot
+can become stale**.
+
+An older gas bill is rejected with `IllegalArgumentException` ("Only the latest gas
+bill can be changed or deleted"). Opening its edit page or deleting it redirects to
+`/admin/bills`, which shows the message as a flash **`errorMessage`**.
 
 ## Bill editing
 
-Only plain bills are editable for now; gas bills come in step 3c (latest gas bill
-of a category only — see [Gas bill registration rules](#gas-bill-registration-rules)).
+Plain bills and gas bills are edited through their own forms and service methods.
+Gas bills: only the latest of a category (see [Latest-only
+rule](#latest-only-rule-for-gas-bills)).
+
+### Plain bills
 
 **`BillService.updateBill(billId, amount, billDate, categoryId)`**, `@Transactional`:
 1. Load the bill (fails with `EntityNotFoundException` → **404** if missing). A
@@ -285,23 +308,54 @@ a **managed entity** and dirty checking writes the `UPDATE` on commit. One
 transaction: if the recalculation fails, the old amount and the old debts stay.
 
 **Pages:** `GET /admin/bills/{id}/edit` shows the form prefilled; it returns **404**
-for a missing bill **and for a gas bill**. `POST /admin/bills/{id}` saves and
-redirects to `/admin/bills` with a success message; validation and guard errors
-re-show the form. The bills list shows the "Επεξεργασία" link only on
-`EQUAL_SPLIT` rows.
+for a missing bill and **redirects a gas bill to `/admin/gas-bills/{id}/edit`**.
+`POST /admin/bills/{id}` saves and redirects to `/admin/bills` with a success
+message; validation and guard errors re-show the form. The bills list shows the
+"Επεξεργασία" link on every row.
 
-**Create and edit share `admin/bill-form.html` and `BillForm`.** `BillForm.id` is
-`null` on create (`isEditing()` false) and, on edit, is **always set from the URL
-path** (`@PathVariable`) — never trusted from the submitted request. The path
-decides which bill is changed.
+### Gas bills
+
+**`BillService.updateGasBill(billId, changes)`**, `@Transactional`:
+1. Load the bill through `loadLatestGasBill`: missing, or not a `GasBill` →
+   `EntityNotFoundException` (**404**); not the latest of its category →
+   `IllegalArgumentException`.
+2. Load the new category and run the same guard as registration (a gas bill needs a
+   `METER_BASED` category).
+3. Copy amount, Ω, Μ1, Μ0, meter apartment, date and category, and **snapshot the
+   category's rule again**.
+4. `applyPreviousReadings` against the bill before this one — the **same rules as
+   registration** (see [Gas bill registration
+   rules](#gas-bill-registration-rules)); with no previous bill the snapshot is
+   reset to `null`.
+5. Delete the old debts (`deleteByBillId`) and recalculate through
+   `recalculateDebts`.
+
+No `save()` — dirty checking, as for plain bills; one transaction, so a failed rule
+or calculation leaves the old values and debts.
+
+**Pages:** `GET /admin/gas-bills/{id}/edit` shows the gas form prefilled — **404**
+for a missing bill or a plain bill; an older gas bill redirects to `/admin/bills`
+with a flash `errorMessage`. `POST /admin/gas-bills/{id}` saves and redirects to
+`/admin/bills` with a success message; validation errors and rule errors (including
+the latest-only rule) re-show the form.
+
+### Shared forms
+
+**Create and edit share one template and one form object per bill type**
+(`admin/bill-form.html` + `BillForm`, `admin/gas-bill-form.html` + `GasBillForm`).
+The form's `id` is `null` on create (`isEditing()` false) and, on edit, is **always
+set from the URL path** (`@PathVariable`) — never trusted from the submitted
+request. The path decides which bill is changed.
 
 ## Deleting a bill
 
 **`BillService.deleteBill(billId)`**, `@Transactional`:
 1. Load the bill (fails with `EntityNotFoundException` → **404** if missing).
-2. Delete its debts first — `DebtRepository.deleteByBillId`, one bulk `DELETE`
+2. **Gas bills only:** `requireLatest` — an older gas bill is rejected (see
+   [Latest-only rule](#latest-only-rule-for-gas-bills)).
+3. Delete its debts first — `DebtRepository.deleteByBillId`, one bulk `DELETE`
    (`debt.bill_id` is a FK to `bill`, so the bill cannot go first).
-3. Delete the bill (for a `GasBill`, Hibernate also deletes the `gas_bill` row).
+4. Delete the bill (for a `GasBill`, Hibernate also deletes the `gas_bill` row).
 
 One transaction: either the bill and all its debts are gone, or nothing is — never
 debts without their bill. **Hard delete**, chosen for the demo (see
@@ -311,7 +365,7 @@ explicitly.
 
 Triggered from `/admin/bills` by a POST form per row
 (`POST /admin/bills/{id}/delete`), which redirects back to the list with a success
-message.
+message — or, for an older gas bill, with a flash `errorMessage`.
 
 ---
 
@@ -353,9 +407,10 @@ Shares must always **sum exactly** to the bill amount.
 |---|---|---|
 | `/admin/bills/new` | plain bill form: category, amount, date | `Bill` with `EQUAL_SPLIT` |
 | `/admin/gas-bills/new` | monthly gas bill form: category, amount, Ω (`consumptionCharge`), Μ1 (`meterApartmentReading`), Μ0 (`otherApartmentReading`), meter apartment, date | `GasBill` with `METER_BASED` |
-| `/admin/bills` | all bills, newest first, each with its debts per apartment, a delete button, and an edit link on plain bills | — |
-| `/admin/bills/{id}/edit` | plain bill form, prefilled (404 for a gas bill); posts to `POST /admin/bills/{id}` | updated `Bill`, debts recalculated |
-| `POST /admin/bills/{id}/delete` | — (no page; redirects to `/admin/bills`) | bill and its debts deleted |
+| `/admin/bills` | all bills, newest first, each with its debts per apartment, a delete button and an edit link; shows flash `successMessage` / `errorMessage` | — |
+| `/admin/bills/{id}/edit` | plain bill form, prefilled (a gas bill redirects to `/admin/gas-bills/{id}/edit`); posts to `POST /admin/bills/{id}` | updated `Bill`, debts recalculated |
+| `/admin/gas-bills/{id}/edit` | gas bill form, prefilled — latest gas bill of the category only (older → `/admin/bills` with `errorMessage`); posts to `POST /admin/gas-bills/{id}` | updated `GasBill`, snapshot re-checked, debts recalculated |
+| `POST /admin/bills/{id}/delete` | — (no page; redirects to `/admin/bills`) | bill and its debts deleted (older gas bill → `errorMessage`) |
 | `/admin/apartments` | each apartment with total debts, total payments and balance, plus a "Πληρωμή" link per row | — |
 | `/admin/payments/new` | payment form: apartment, amount, date | `Payment` |
 | `/admin/categories` | all categories by name, with rule and apartments | — |
