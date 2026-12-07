@@ -39,19 +39,19 @@
     </div>
 
     <div>
-        <label for="meterFloor">Ένδειξη μετρητή ορόφου (Μ1)</label>
-        <input id="meterFloor" type="number" step="1" th:field="*{meterFloor}">
-        <span th:if="${#fields.hasErrors('meterFloor')}" th:errors="*{meterFloor}"></span>
+        <label for="meterApartmentReading">Ένδειξη Μ1 (μετρητής του επιλεγμένου διαμερίσματος)</label>
+        <input id="meterApartmentReading" type="number" step="1" th:field="*{meterApartmentReading}">
+        <span th:if="${#fields.hasErrors('meterApartmentReading')}" th:errors="*{meterApartmentReading}"></span>
     </div>
 
     <div>
-        <label for="meterTotal">Ένδειξη γενικού μετρητή (ΜΣ)</label>
-        <input id="meterTotal" type="number" step="1" th:field="*{meterTotal}">
-        <span th:if="${#fields.hasErrors('meterTotal')}" th:errors="*{meterTotal}"></span>
+        <label for="otherApartmentReading">Ένδειξη Μ0 (μετρητής του άλλου διαμερίσματος)</label>
+        <input id="otherApartmentReading" type="number" step="1" th:field="*{otherApartmentReading}">
+        <span th:if="${#fields.hasErrors('otherApartmentReading')}" th:errors="*{otherApartmentReading}"></span>
     </div>
 
     <div>
-        <label for="meterApartmentId">Διαμέρισμα μετρητή ορόφου</label>
+        <label for="meterApartmentId">Διαμέρισμα του μετρητή Μ1</label>
         <select id="meterApartmentId" th:field="*{meterApartmentId}">
             <option value="">-- Επίλεξε διαμέρισμα --</option>
             <option th:each="apartment : ${apartments}"

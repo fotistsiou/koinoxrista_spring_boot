@@ -2,7 +2,6 @@ package gr.fotistsou.koinoxrista.dto;
 
 import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.PositiveOrZero;
 import org.springframework.format.annotation.DateTimeFormat;
 
@@ -19,13 +18,13 @@ public class GasBillForm {
     @Digits(integer = 8, fraction = 2, message = "Έως 8 ακέραια και 2 δεκαδικά ψηφία")
     private BigDecimal consumptionCharge;
 
-    @NotNull(message = "Η ένδειξη του μετρητή ορόφου είναι υποχρεωτική")
+    @NotNull(message = "Η ένδειξη Μ1 είναι υποχρεωτική")
     @PositiveOrZero(message = "Η ένδειξη δεν μπορεί να είναι αρνητική")
-    private Integer meterFloor;
+    private Integer meterApartmentReading;
 
-    @NotNull(message = "Η ένδειξη του γενικού μετρητή είναι υποχρεωτική")
-    @Positive(message = "Η ένδειξη του γενικού μετρητή πρέπει να είναι μεγαλύτερη από 0")
-    private Integer meterTotal;
+    @NotNull(message = "Η ένδειξη Μ0 είναι υποχρεωτική")
+    @PositiveOrZero(message = "Η ένδειξη δεν μπορεί να είναι αρνητική")
+    private Integer otherApartmentReading;
 
     @NotNull(message = "Το διαμέρισμα του μετρητή είναι υποχρεωτικό")
     private Long meterApartmentId;
@@ -53,20 +52,20 @@ public class GasBillForm {
         this.consumptionCharge = consumptionCharge;
     }
 
-    public Integer getMeterFloor() {
-        return meterFloor;
+    public Integer getMeterApartmentReading() {
+        return meterApartmentReading;
     }
 
-    public void setMeterFloor(Integer meterFloor) {
-        this.meterFloor = meterFloor;
+    public void setMeterApartmentReading(Integer meterApartmentReading) {
+        this.meterApartmentReading = meterApartmentReading;
     }
 
-    public Integer getMeterTotal() {
-        return meterTotal;
+    public Integer getOtherApartmentReading() {
+        return otherApartmentReading;
     }
 
-    public void setMeterTotal(Integer meterTotal) {
-        this.meterTotal = meterTotal;
+    public void setOtherApartmentReading(Integer otherApartmentReading) {
+        this.otherApartmentReading = otherApartmentReading;
     }
 
     public Long getMeterApartmentId() {
