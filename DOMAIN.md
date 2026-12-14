@@ -3,9 +3,10 @@
 Reference for the business logic of the app: what each entity is, how they relate,
 and why. Programming concepts live in [GLOSSARY.md](GLOSSARY.md).
 
-**Scope:** a portfolio demo of the shared-expenses (κοινόχρηστα) workflow of a small
-building, running on sample data. It will be hosted as a subdomain of the Personal
-Site project (see [Demo mode](#demo-mode)).
+**Scope:** a portfolio project modelling the shared-expenses (κοινόχρηστα) workflow
+of a small building. It is presented through its public GitHub repo and run
+locally with Docker Compose; there is no live demo and no deployment (see
+[Rejected](#rejected)).
 
 Legend: ✅ built · ⏳ planned · ❓ open question
 
@@ -496,24 +497,6 @@ Shares must always **sum exactly** to the bill amount.
 
 ---
 
-## Demo mode
-
-⏳ Planned. How the app runs as a public portfolio demo:
-
-- A **`demo` profile**.
-- **Sample data re-seeded on every startup**, so the demo always starts from the
-  same state.
-- A visible **"Demo — data is reset"** banner on every page.
-- **Login page buttons "Sign in as admin" / "Sign in as resident"**, so visitors
-  can see both roles without credentials.
-- **No email, no uploads, no external calls.**
-
-Code and the Docker image for demo mode are built in this repo. The server side
-(VPS, subdomain, reverse proxy, resource limits, the nightly reset cron) belongs to
-the Personal Site project.
-
----
-
 ## Locked principles
 
 1. **1 Bill → N Debts** — one debt per participating apartment.
@@ -568,6 +551,10 @@ re-proposed without new information.
   on debts (or on bills) and filtering by it in every query (balances, `/my`, the
   bills list). Hard delete was chosen instead (see
   [Deleting a bill](#deleting-a-bill)).
+- **Live demo** (a `demo` profile, sample data reset on every startup, a "Demo"
+  banner, "Sign in as admin / resident" buttons, hosting as a subdomain of the
+  Personal Site): dropped on 14/12/2026. The project is presented through its
+  public repo only, with Docker Compose for running it locally.
 
 ---
 

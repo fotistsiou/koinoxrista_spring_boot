@@ -70,8 +70,9 @@ entries.
 
 ## 5. Current state
 
-Scope: a portfolio demo with sample data, to be hosted as a subdomain of the
-Personal Site project. (→ DOMAIN: *Scope*, *Demo mode*)
+Scope: a portfolio project, presented through its public GitHub repo and run
+locally with Docker Compose. No live demo, no deployment (decision of 14/12/2026).
+(→ DOMAIN: *Scope*, *Rejected*)
 
 Built: bills and split calculation, debts, payments and balances, categories, and
 **Spring Security** (session login, ADMIN / RESIDENT roles, admin creates residents
@@ -134,12 +135,9 @@ Roadmap, in order:
 
 5. **Tailwind + Alpine**, custom login page.
 6. **Flyway** + `ddl-auto=validate`, explicit constraint names.
-7. **Multi-stage Dockerfile**; `prod` and `demo` profiles, profile chosen outside
-   the jar; demo seeder, startup reset, banner, role sign-in buttons
-   (→ DOMAIN: *Demo mode*).
-8. **Public repo readiness:** English README with screenshots, scan git history for
-   secrets.
-9. Add the project to CV/LinkedIn.
-
-Server-side deployment (VPS, subdomain, reverse proxy, resource limits, nightly
-reset cron) is done in the Personal Site project, not here.
+7. **Multi-stage Dockerfile + Docker Compose** (app + PostgreSQL) for local runs;
+   profile chosen outside the jar (which profile: decided in phase Δ′).
+8. **Public repo readiness:** English README (what the app does, how to run it
+   locally with `docker compose up`, screenshots after step 5), `.env.example`,
+   scan git history for secrets.
+9. Add the project to CV/LinkedIn with a link to the repo.

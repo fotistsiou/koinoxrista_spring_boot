@@ -936,7 +936,7 @@ shared config.
 
 Pending: `spring.profiles.active=local` sits in `application.properties`, i.e. inside
 the jar; profile selection should move out of it (run configuration / env var)
-before deploying.
+before running the app in Docker Compose.
 
 ### SQL logging
 **SETTING.** **What:** Two ways to see the SQL Hibernate runs:
