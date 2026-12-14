@@ -128,9 +128,14 @@ Roadmap, in order:
      reset to `null` if there is none), then `deleteByBillId` + `recalculateDebts`.
      An older gas bill on edit/delete → flash `errorMessage` on `/admin/bills`.
      (→ DOMAIN: *Latest-only rule for gas bills*, *Bill editing*, *Deleting a bill*)
-4. **Excel export** (Apache POI) — **next**.
+4. ✅ **Excel export** (done): `GET /admin/bills/export` downloads an `.xlsx` with
+   one row per debt and the apartment balances. Pure `BillWorkbookWriter` (unit
+   test reads the bytes back), `BillExportService` in a read-only transaction, own
+   `AdminBillExportController`; amounts as numbers, fixed column widths.
+   (→ DOMAIN: *Excel export*; GLOSSARY: *File download: ResponseEntity<byte[]> and
+   Content-Disposition*, *@ModelAttribute on a method*)
 
-   **Phase B (steps 3–4): the phase gate comes after step 4.**
+   **Phase B (steps 3–4) complete — pending the phase gate.**
 
 5. **Tailwind + Alpine**, custom login page.
 6. **Flyway** + `ddl-auto=validate`, explicit constraint names.

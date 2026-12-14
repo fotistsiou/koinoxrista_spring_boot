@@ -747,8 +747,12 @@ history, server logs and `Referer` headers.
 **every** handler of that controller and adds its return value to the model.
 **Why it matters / when I used it:** `AdminGasBillController` adds the
 `categories` and `apartments` dropdown data once this way, so the GET, the error
-paths and the POST all have it without repeating `model.addAttribute`.
-(`AdminBillController` still adds `categories` by hand in each path.)
+paths and the POST all have it without repeating `model.addAttribute`;
+`AdminBillController` does the same for `categories`.
+**The cost:** it runs before *every* handler of the controller, even one that
+never shows the model. That is why the Excel export has its own
+`AdminBillExportController`: inside `AdminBillController`, each download would run
+a categories query for nothing.
 
 ### @RequestMapping on the class
 **What:** A common URL prefix for all handlers of a controller; method mappings are
@@ -886,6 +890,18 @@ so `" Απολύμανση "` can't create a near-duplicate.
 **Why it matters / when I used it:** `category-form.html` and `categories.html`.
 
 ---
+
+### File download: ResponseEntity<byte[]> and Content-Disposition
+**What:** A handler that returns `ResponseEntity<byte[]>` writes the bytes straight
+to the response body — no view, even in a `@Controller`. The
+`Content-Disposition: attachment; filename="…"` header tells the browser to
+**download** the file instead of showing it; the `Content-Type` says what it is
+(`.xlsx` = `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`).
+**Why it matters / when I used it:** `AdminBillExportController` returns the Excel
+export this way. `ContentDisposition.attachment().filename(…)` builds the header
+and quotes the file name correctly. A `byte[]` holds the whole file in memory —
+fine for a small file; a large one would be streamed (`StreamingResponseBody`).
+It is a `GET` because it only reads, so it needs no CSRF token.
 
 ## 4. Configuration & Tooling
 
