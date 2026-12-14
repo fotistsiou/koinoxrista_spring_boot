@@ -14,6 +14,7 @@ demo running on sample data.
   apartment
 - Admin user management: create resident accounts with a one-time temporary password
 - Resident account page (`/my`): own balance, debts and payments
+- Excel export of all debts and apartment balances (Apache POI)
 
 ## Tech stack
 

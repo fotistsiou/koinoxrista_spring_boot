@@ -367,6 +367,39 @@ Triggered from `/admin/bills` by a POST form per row
 (`POST /admin/bills/{id}/delete`), which redirects back to the list with a success
 message — or, for an older gas bill, with a flash `errorMessage`.
 
+## Excel export
+
+✅ `GET /admin/bills/export` (ADMIN only, through the `/admin/**` rule) downloads an
+`.xlsx` file named `koinoxrista-<today>.xlsx`, linked as "Λήψη σε Excel" on
+`/admin/bills`. Two sheets:
+
+| Sheet | One row per | Columns |
+|---|---|---|
+| Λογαριασμοί | debt (newest bill first) | Ημερομηνία, Κατηγορία, Ποσό λογαριασμού, Διαμέρισμα, Μερίδιο |
+| Υπόλοιπα | apartment (by id) | Διαμέρισμα, Χρεώσεις, Πληρωμές, Υπόλοιπο |
+
+- **One row per debt ("long" format)**, not one row per bill with a column per
+  apartment: the columns stay fixed, and Excel's filter or a pivot table gives the
+  per-bill view when needed.
+- **Amounts are written as numbers** with format `#,##0.00`, dates as dates with
+  `dd/mm/yyyy`, so sums, sorting and filtering work in Excel. `BigDecimal` is
+  converted to `double` only when the cell is written (Excel stores every number as
+  a double).
+- Header row frozen, AutoFilter on every sheet, **fixed column widths** instead of
+  `autoSizeColumn` (which measures text with system fonts through AWT, and a slim
+  Docker image may have none).
+
+**Layers:**
+- `BillWorkbookWriter` (`service/export`) — **pure**: gets the debts and balances
+  and writes the workbook to an `OutputStream`; no repository, no transaction.
+  Unit-tested by writing to memory and reading the bytes back.
+- `BillExportService.exportWorkbook()`, `@Transactional(readOnly = true)` — loads
+  the data with the existing queries (`DebtRepository.findAllWithBillAndApartment`,
+  `ApartmentRepository.findAllBalances`) and returns the file as `byte[]`.
+- `AdminBillExportController` — its **own controller**, so the export does not run
+  `AdminBillController`'s `@ModelAttribute("categories")` query; returns
+  `ResponseEntity<byte[]>` with `Content-Disposition: attachment`.
+
 ---
 
 ## Category rules
@@ -407,7 +440,8 @@ Shares must always **sum exactly** to the bill amount.
 |---|---|---|
 | `/admin/bills/new` | plain bill form: category, amount, date | `Bill` with `EQUAL_SPLIT` |
 | `/admin/gas-bills/new` | monthly gas bill form: category, amount, Ω (`consumptionCharge`), Μ1 (`meterApartmentReading`), Μ0 (`otherApartmentReading`), meter apartment, date | `GasBill` with `METER_BASED` |
-| `/admin/bills` | all bills, newest first, each with its debts per apartment, a delete button and an edit link; shows flash `successMessage` / `errorMessage` | — |
+| `/admin/bills` | all bills, newest first, each with its debts per apartment, a delete button and an edit link; a "Λήψη σε Excel" link; shows flash `successMessage` / `errorMessage` | — |
+| `/admin/bills/export` | — (file download) | `.xlsx` with all debts and the balances (see [Excel export](#excel-export)) |
 | `/admin/bills/{id}/edit` | plain bill form, prefilled (a gas bill redirects to `/admin/gas-bills/{id}/edit`); posts to `POST /admin/bills/{id}` | updated `Bill`, debts recalculated |
 | `/admin/gas-bills/{id}/edit` | gas bill form, prefilled — latest gas bill of the category only (older → `/admin/bills` with `errorMessage`); posts to `POST /admin/gas-bills/{id}` | updated `GasBill`, snapshot re-checked, debts recalculated |
 | `POST /admin/bills/{id}/delete` | — (no page; redirects to `/admin/bills`) | bill and its debts deleted (older gas bill → `errorMessage`) |
@@ -587,7 +621,8 @@ re-proposed without new information.
   calculation service that switches on the rule?~~ **Resolved:** Strategy pattern
   — one `SplitCalculator` per rule, chosen by `BillService` (see
   [Bill registration and calculation](#bill-registration-and-calculation)).
-- ⏳ **Export:** Excel only (Apache POI).
+- ✅ ~~**Export:** Excel only (Apache POI).~~ **Resolved:** see
+  [Excel export](#excel-export).
 - ✅ ~~**Gas form category:** choosing a non-gas category for a gas bill would
   still be calculated.~~ **Resolved:** categories carry a SplitRule; the bill-form
   dropdowns are filtered by rule, and the `BillService` guard rejects a `GasBill`
