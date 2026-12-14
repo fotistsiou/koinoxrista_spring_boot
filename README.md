@@ -3,7 +3,7 @@
 A Spring Boot application for managing shared building expenses (κοινόχρηστα): it
 splits expense categories — electricity, gas, boiler maintenance, disinfection, and
 any others the admin adds — among apartments and tracks who owes what. A portfolio
-demo running on sample data.
+project.
 
 ## Features
 
