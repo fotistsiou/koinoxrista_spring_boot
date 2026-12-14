@@ -8,7 +8,8 @@
 <h1>Λογαριασμοί</h1>
 <p>
     <a th:href="@{/admin/bills/new}">+ Απλός λογαριασμός</a> ·
-    <a th:href="@{/admin/gas-bills/new}">+ Λογαριασμός αερίου</a>
+    <a th:href="@{/admin/gas-bills/new}">+ Λογαριασμός αερίου</a> ·
+    <a th:href="@{/admin/bills/export}">Λήψη σε Excel</a>
 </p>
 
 <p th:if="${successMessage}" th:text="${successMessage}"></p>
