@@ -136,13 +136,22 @@ Roadmap, in order:
    (→ DOMAIN: *Excel export*; GLOSSARY: *File download: ResponseEntity<byte[]> and
    Content-Disposition*, *@ModelAttribute on a method*)
 
-   **Phase B (steps 3–4) complete — pending the phase gate.**
+   **Phase B (steps 3–4) complete — phase gate passed on 14/12/2026.**
 
-5. **Tailwind + Alpine**, custom login page.
+5. ✗ ~~**Tailwind + Alpine**, custom login page.~~ **Dropped on 14/12/2026:** no
+   target job posting asks for them, and the default form login already works. The
+   UI stays plain Thymeleaf. (→ DOMAIN: *Rejected*)
 6. **Flyway** + `ddl-auto=validate`, explicit constraint names.
 7. **Multi-stage Dockerfile + Docker Compose** (app + PostgreSQL) for local runs;
    profile chosen outside the jar (which profile: decided in phase Δ′).
 8. **Public repo readiness:** English README (what the app does, how to run it
-   locally with `docker compose up`, screenshots after step 5), `.env.example`,
-   scan git history for secrets.
+   locally with `docker compose up`, screenshots of the current UI, known
+   limitations), `.env.example`, scan git history for secrets.
 9. Add the project to CV/LinkedIn with a link to the repo.
+
+   **Phase Δ′ (steps 6–9): its gate must include one question on the Spring
+   Security config** (form login, CSRF in the form, logout and login error), since
+   no later project uses it.
+
+After phase Δ′ the project closes (self-review + interview review); no new
+features.

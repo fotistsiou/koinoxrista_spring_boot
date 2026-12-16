@@ -62,6 +62,15 @@ Every page requires login; `/` redirects the admin to `/admin/apartments` and a
 resident to `/my`. See [RUNBOOK.md](RUNBOOK.md#users-and-login) for the admin
 account setup.
 
+## Known limitations
+
+- The bills list shows Edit/Delete on every gas bill, but only the latest gas bill
+  of a category can be changed; for an older one the server refuses and shows a
+  message.
+- Business-rule error messages come from the service in English, while the UI is
+  in Greek.
+- The UI is plain server-rendered HTML (Thymeleaf), without styling.
+
 ## Project structure
 
 Standard Maven/Spring Boot layout. Application code lives under `src/main/java`,

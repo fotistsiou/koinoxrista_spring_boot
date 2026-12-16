@@ -589,6 +589,14 @@ re-proposed without new information.
   banner, "Sign in as admin / resident" buttons, hosting as a subdomain of the
   Personal Site): dropped on 14/12/2026. The project is presented through its
   public repo only, with Docker Compose for running it locally.
+- **Tailwind + Alpine styling and a custom login page:** dropped on 14/12/2026.
+  No target job posting asks for them, and Spring Security's default form login
+  already works. The UI stays plain Thymeleaf.
+- **Hiding Edit/Delete on older gas bills, Greek messages from the service:** not
+  done (they belonged to the dropped styling phase). Both are cosmetic: the
+  latest-only rule is enforced on the server, which rejects the action with a flash
+  `errorMessage`; the service messages stay in English inside a Greek UI. Listed as
+  known limitations in the README.
 
 ---
 
